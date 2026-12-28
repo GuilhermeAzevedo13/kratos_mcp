@@ -85,7 +85,7 @@ O **Kratos MCP** resolve isso combinando um **núcleo local de 0 tokens** (PageR
 | :--- | :--- |
 | `kratos-pack "tarefa" --repo <path>` | Empacota contexto (`Obsidian + Graphify + code_search + outline`) e decide rota `FREE_AI` vs `CODEX`. |
 | `kratos-pack "tarefa" --repo <path> --spec <nome>` | Gera `spec.md`, `plan.md` e `tasks.md` no Obsidian com validação anti-tool-call. |
-| `kratos-pack --init-codex --repo <path>` | Cria `.codex/config.toml` (`multi_agent = true`), papéis `explorer`/`reviewer`/`docs-researcher` e hook `SessionStart`. |
+| `kratos-pack --init-codex --repo <path>` | Cria `.codex/config.toml` (`multi_agent = true`), 5 papéis (`explorer`, `reviewer`, `docs-researcher`, `coder`, `tester`) e hook `SessionStart`. |
 | `kratos-pack --session-context --repo <path>` | Imprime contexto compacto de abertura (Git, checks da stack, notas do Obsidian). |
 | `kratos-pack --reindex-obsidian` | Reindexa o vault inteiro (links quebrados, frontmatter, MOCs, compactação e cores). |
 | `kratos-pack --diagnose` | Exibe estatísticas, cota dos provedores e diagnóstico de falhas. |
@@ -364,8 +364,11 @@ uv run --directory /home/guilherme/Documentos/mcp kratos-pack "sua tarefa" --rep
 # Modo Spec-Driven (gera spec.md, plan.md e tasks.md no Obsidian sem sujar o repo)
 uv run --directory /home/guilherme/Documentos/mcp kratos-pack "sua tarefa" --repo /caminho/do/repo --spec minha-feature --harness codex
 
-# Inicializar multi-agentes e SessionStart hook do Codex em um repo
+# Inicializar multi-agentes e SessionStart hook do Codex em um repo (5 papéis: explorer, reviewer, docs-researcher, coder, tester)
 uv run --directory /home/guilherme/Documentos/mcp kratos-pack --init-codex --repo /caminho/do/repo
+
+# Dica para repositórios da empresa/equipe: ignorar .codex/ apenas localmente sem sujar o .gitignore nem commits
+echo ".codex/" >> /caminho/do/repo/.git/info/exclude
 
 # Reindexar grafo de conhecimento, MOCs e cores do Obsidian
 uv run --directory /home/guilherme/Documentos/mcp kratos-pack --reindex-obsidian

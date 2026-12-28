@@ -691,6 +691,8 @@ def test_ecc_verification_review_modes_and_codex_init(tmp_path: Path, monkeypatc
     assert (repo / ".codex" / "agents" / "explorer.toml").is_file()
     assert (repo / ".codex" / "agents" / "reviewer.toml").is_file()
     assert (repo / ".codex" / "agents" / "docs-researcher.toml").is_file()
+    assert (repo / ".codex" / "agents" / "coder.toml").is_file()
+    assert (repo / ".codex" / "agents" / "tester.toml").is_file()
     assert (repo / ".codex" / "hooks.json").is_file()
 
     ctx = cli.session_context(str(repo))

@@ -545,7 +545,13 @@ def init_codex_agents(target_dir: str | None = None) -> str:
             'config_file = "agents/reviewer.toml"\n\n'
             "[agents.docs_researcher]\n"
             'description = "Documentation & Obsidian memory verifier."\n'
-            'config_file = "agents/docs-researcher.toml"\n',
+            'config_file = "agents/docs-researcher.toml"\n\n'
+            "[agents.coder]\n"
+            'description = "Focused implementer making minimal, surgical edits."\n'
+            'config_file = "agents/coder.toml"\n\n'
+            "[agents.tester]\n"
+            'description = "Test engineer running verification_loop and adding missing tests."\n'
+            'config_file = "agents/tester.toml"\n',
             encoding="utf-8",
         )
 
@@ -571,6 +577,20 @@ def init_codex_agents(target_dir: str | None = None) -> str:
             'developer_instructions = """\n'
             "Verify APIs, specs, and architectural decisions using `obsidian_search` and `obsidian_read_section`.\n"
             "Cite exact sources and flag any mismatch with the codebase.\n"
+            '"""\n'
+        ),
+        "coder.toml": (
+            'sandbox_mode = "workspace-write"\n\n'
+            'developer_instructions = """\n'
+            "Implement only the scoped task with minimal, surgical edits.\n"
+            "Check `detect_hotspots` before touching legacy code, use `code_read_slice`, and never read whole large files.\n"
+            '"""\n'
+        ),
+        "tester.toml": (
+            'sandbox_mode = "workspace-write"\n\n'
+            'developer_instructions = """\n'
+            "Verify changes using kratos_hub `verification_loop` and `run_check`.\n"
+            "Write focused unit/integration tests for edge cases and regressions.\n"
             '"""\n'
         ),
     }
