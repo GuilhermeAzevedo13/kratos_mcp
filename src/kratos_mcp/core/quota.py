@@ -104,6 +104,18 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         capabilities=("coding", "long_context"),
     ),
     ProviderSpec(
+        name="nvidia_nemotron_super",
+        kind="openai_compat",
+        base_url="https://integrate.api.nvidia.com/v1",
+        model="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        env_key="NVIDIA_API_KEY",
+        tpm_limit=40_000,
+        rpm_limit=40,
+        rpd_limit=2_000,
+        trains_data=False,
+        capabilities=("reasoning", "coding"),
+    ),
+    ProviderSpec(
         name="nvidia_nemotron_ultra",
         kind="openai_compat",
         base_url="https://integrate.api.nvidia.com/v1",
