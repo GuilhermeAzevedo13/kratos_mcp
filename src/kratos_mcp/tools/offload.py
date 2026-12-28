@@ -50,6 +50,7 @@ def _call_provider(
     api_key = os.getenv(spec.env_key, "").strip() if spec.env_key else ""
     model_name = spec.active_model
     temp, top_p, top_k = _sampling_for(task_type)
+    max_out = 2048 if task_type == "reasoning" else 1024
 
     if spec.kind == "gemini":
         url = f"{spec.base_url}/models/{model_name}:generateContent?key={api_key}"
@@ -60,14 +61,18 @@ def _call_provider(
                 "temperature": temp,
                 "topP": top_p,
                 "topK": top_k,
-                "maxOutputTokens": 1024,
+                "maxOutputTokens": max_out,
             },
         }
         with httpx.Client(timeout=LLM_TIMEOUT_SEC) as client:
             resp = client.post(url, json=payload)
             resp.raise_for_status()
             data = resp.json()
-        return data["candidates"][0]["content"]["parts"][0]["text"].strip(), dict(resp.headers)
+        parts = data["candidates"][0]["content"].get("parts") or []
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+        if not text:
+            raise ValueError("empty gemini content")
+        return text, dict(resp.headers)
 
     base_url = spec.base_url
     if spec.kind == "cloudflare":
@@ -81,7 +86,7 @@ def _call_provider(
         "model": model_name,
         "temperature": temp,
         "top_p": top_p,
-        "max_tokens": 1024,
+        "max_tokens": max_out,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -91,7 +96,11 @@ def _call_provider(
         resp = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
         resp.raise_for_status()
         data = resp.json()
-    return data["choices"][0]["message"]["content"].strip(), dict(resp.headers)
+    msg = data["choices"][0]["message"]
+    text = (msg.get("content") or msg.get("reasoning_content") or "").strip()
+    if not text:
+        raise ValueError("empty model content")
+    return text, dict(resp.headers)
 
 
 def call_free_llm(
@@ -121,6 +130,7 @@ def call_free_llm(
         if spec is None:
             break
         tried.add(spec.name)
+        call_timer = OpTimer()
         try:
             text, resp_headers = _call_provider(spec, prompt, sys_msg, task_type=task_type)
             gov.update_from_headers(spec.name, resp_headers)
@@ -130,6 +140,7 @@ def call_free_llm(
             gov.update_from_headers(spec.name, dict(exc.response.headers))
             code = exc.response.status_code
             last_err = f"{spec.name}:http_{code}"
+            log_op(repo="free_llm", tool="call_free_llm", status="error", duration_ms=call_timer.elapsed_ms(), provider=spec.name, error=f"http_{code}")
             if code in (429, 503):
                 gov.mark_rate_limited(spec.name, cooldown_sec=65)
                 continue
@@ -137,7 +148,8 @@ def call_free_llm(
                 gov.mark_rate_limited(spec.name, cooldown_sec=3600)
                 continue
             return None, last_err
-        except (httpx.HTTPError, KeyError, IndexError, ValueError):
+        except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+            log_op(repo="free_llm", tool="call_free_llm", status="error", duration_ms=call_timer.elapsed_ms(), provider=spec.name, error=f"{type(exc).__name__}: {str(exc)[:120]}")
             gov.mark_rate_limited(spec.name, cooldown_sec=30)
             continue
 

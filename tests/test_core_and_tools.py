@@ -766,3 +766,56 @@ def test_call_free_llm_falls_through_on_404_and_410(tmp_path: Path, monkeypatch)
     assert prov not in {"nvidia_nemotron_ultra", "none"}
     assert text == "- review ok"
     assert gov.get_status()["nvidia_nemotron_ultra"]["cooldown_sec"] > 0
+
+
+def test_call_provider_handles_null_content_gracefully(monkeypatch) -> None:
+    import httpx
+    from kratos_mcp.core.quota import ProviderSpec
+    from kratos_mcp.tools import offload
+
+    spec = ProviderSpec("nvidia_nemotron_super", "openai_compat", "https://example.com/v1", "m", "NVIDIA_API_KEY", 40_000, 30, 1000, False, ("reasoning",))
+    monkeypatch.setenv("NVIDIA_API_KEY", "k")
+
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def post(self, url, headers=None, json=None):
+            req = httpx.Request("POST", url)
+            return httpx.Response(200, request=req, json={"choices": [{"message": {"content": None, "reasoning_content": None}}]})
+
+    monkeypatch.setattr(offload.httpx, "Client", FakeClient)
+    try:
+        offload._call_provider(spec, "hi", "sys", task_type="reasoning")
+        assert False, "Expected ValueError on empty content"
+    except ValueError as exc:
+        assert "empty model content" in str(exc)
+
+
+def test_unhandled_tool_and_provider_errors_logged_to_ops(tmp_path: Path, monkeypatch) -> None:
+    import json
+    from kratos_mcp import server
+    from kratos_mcp.core import telemetry
+
+    log_file = tmp_path / "ops.jsonl"
+    monkeypatch.setattr(server, "log_op", lambda **kw: telemetry.log_op(log_path=log_file, **kw))
+
+    def boom_tool(repo_path: str | None = None) -> str:
+        raise RuntimeError("boom inside tool")
+
+    wrapped = server._register_tool(boom_tool)
+    try:
+        wrapped(repo_path="/tmp/my_repo")
+        assert False, "Expected RuntimeError"
+    except RuntimeError:
+        pass
+
+    entries = [json.loads(l) for l in log_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert len(entries) == 1
+    assert entries[0]["tool"] == "boom_tool"
+    assert entries[0]["repo"] == "my_repo"
+    assert entries[0]["status"] == "error"
+    assert "RuntimeError: boom inside tool" in entries[0]["error"]

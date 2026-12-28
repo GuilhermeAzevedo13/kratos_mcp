@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 
 from mcp.server.mcpserver import MCPServer
@@ -9,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from kratos_mcp.cli import pack_prompt
 from kratos_mcp.core.codex_usage import read_codex_usage
 from kratos_mcp.core.quota import QuotaGovernor
-from kratos_mcp.core.telemetry import summarize_ops_stats
+from kratos_mcp.core.telemetry import OpTimer, log_op, summarize_ops_stats
 from kratos_mcp.tools.code import (
     code_outline,
     code_read_slice,
@@ -45,26 +46,50 @@ def pack_task(task: str, repo_path: str | None = None, save_to_obsidian: bool = 
     return pack_prompt(task=task, repo_path=repo_path, use_free_ai=True, save_to_obsidian=save_to_obsidian)
 
 
-mcp.tool()(repo_overview)
-mcp.tool()(repo_map)
-mcp.tool()(detect_hotspots)
-mcp.tool()(code_search)
-mcp.tool()(code_outline)
-mcp.tool()(code_read_slice)
-mcp.tool()(graph_summary)
-mcp.tool()(graph_query)
-mcp.tool()(obsidian_search)
-mcp.tool()(obsidian_read_section)
-mcp.tool()(obsidian_upsert_note)
-mcp.tool()(obsidian_reindex_graph)
-mcp.tool()(record_lesson)
-mcp.tool()(llm_summarize)
-mcp.tool()(run_check)
-mcp.tool()(verification_loop)
-mcp.tool()(review_git_diff)
-mcp.tool()(pack_task)
-mcp.tool()(ops_diagnose)
-mcp.tool()(harness_budget)
+def _register_tool(fn):
+    """Register an MCP tool and log any unhandled exception to ops.jsonl before re-raising."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        timer = OpTimer()
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            repo_hint = str(kwargs.get("repo_path") or "kratos-mcp")
+            log_op(
+                repo=repo_hint.rstrip("/").split("/")[-1] or "kratos-mcp",
+                tool=fn.__name__,
+                status="error",
+                duration_ms=timer.elapsed_ms(),
+                error=f"{type(exc).__name__}: {str(exc)[:180]}",
+            )
+            raise
+
+    return mcp.tool()(wrapper)
+
+
+for _tool_fn in (
+    repo_overview,
+    repo_map,
+    detect_hotspots,
+    code_search,
+    code_outline,
+    code_read_slice,
+    graph_summary,
+    graph_query,
+    obsidian_search,
+    obsidian_read_section,
+    obsidian_upsert_note,
+    obsidian_reindex_graph,
+    record_lesson,
+    llm_summarize,
+    run_check,
+    verification_loop,
+    review_git_diff,
+    pack_task,
+    ops_diagnose,
+    harness_budget,
+):
+    _register_tool(_tool_fn)
 
 
 @mcp.resource("kratos://quota")
