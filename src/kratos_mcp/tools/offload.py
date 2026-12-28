@@ -110,7 +110,8 @@ def call_free_llm(
     effective_allow_training = allow_training and (PRIVACY_MODE != "strict" or allow_training)
 
     tried: set[str] = set()
-    for _ in range(6):
+    last_err = "none"
+    for _ in range(10):
         spec = gov.pick_provider(
             est_tokens,
             allow_training=effective_allow_training,
@@ -127,15 +128,20 @@ def call_free_llm(
             return text, spec.name
         except httpx.HTTPStatusError as exc:
             gov.update_from_headers(spec.name, dict(exc.response.headers))
-            if exc.response.status_code in (429, 503):
+            code = exc.response.status_code
+            last_err = f"{spec.name}:http_{code}"
+            if code in (429, 503):
                 gov.mark_rate_limited(spec.name, cooldown_sec=65)
                 continue
-            return None, f"{spec.name}:http_{exc.response.status_code}"
+            if code in (400, 401, 403, 404, 410):
+                gov.mark_rate_limited(spec.name, cooldown_sec=3600)
+                continue
+            return None, last_err
         except (httpx.HTTPError, KeyError, IndexError, ValueError):
             gov.mark_rate_limited(spec.name, cooldown_sec=30)
             continue
 
-    return None, "none"
+    return None, last_err
 
 
 def _split_into_chunks(text: str, chunk_chars: int = 18_000, max_chunks: int = 5) -> list[str]:

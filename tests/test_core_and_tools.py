@@ -741,3 +741,26 @@ def test_sophiacode_repo_map_hotspots_lesson_and_budget(tmp_path: Path, monkeypa
     budget = ops.harness_budget(repo_path=str(repo), include_global=False)
     assert "AGENTS.md" in budget
     assert "WITHIN BUDGET" in budget
+
+
+def test_call_free_llm_falls_through_on_404_and_410(tmp_path: Path, monkeypatch) -> None:
+    import httpx
+    from kratos_mcp.core.quota import QuotaGovernor
+    from kratos_mcp.tools import offload
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "test-key")
+    gov = QuotaGovernor(state_path=tmp_path / "quota.json")
+    gov.record_usage("nvidia_nemotron_super", 10_000)
+
+    def fake_call(spec, prompt, sys_msg, task_type="general"):
+        if spec.name in {"nvidia_nemotron_ultra", "cloudflare_deepseek", "gemini_flash_lite", "openrouter"}:
+            req = httpx.Request("POST", "https://integrate.api.nvidia.com/v1/chat/completions")
+            resp = httpx.Response(404, request=req)
+            raise httpx.HTTPStatusError("404", request=req, response=resp)
+        return ("- review ok", {})
+
+    monkeypatch.setattr(offload, "_call_provider", fake_call)
+    text, prov = offload.call_free_llm("diff", governor=gov, task_type="reasoning")
+    assert prov not in {"nvidia_nemotron_ultra", "none"}
+    assert text == "- review ok"
+    assert gov.get_status()["nvidia_nemotron_ultra"]["cooldown_sec"] > 0
