@@ -558,6 +558,8 @@ def init_codex_agents(target_dir: str | None = None) -> str:
 
     roles = {
         "explorer.toml": (
+            'model = "gpt-6-luna"\n'
+            'model_reasoning_effort = "medium"\n'
             'sandbox_mode = "read-only"\n\n'
             'developer_instructions = """\n'
             "Stay in read-only exploration mode.\n"
@@ -566,6 +568,8 @@ def init_codex_agents(target_dir: str | None = None) -> str:
             '"""\n'
         ),
         "reviewer.toml": (
+            'model = "gpt-6.2-sol"\n'
+            'model_reasoning_effort = "high"\n'
             'sandbox_mode = "read-only"\n\n'
             'developer_instructions = """\n'
             "Review like an owner.\n"
@@ -574,6 +578,8 @@ def init_codex_agents(target_dir: str | None = None) -> str:
             '"""\n'
         ),
         "docs-researcher.toml": (
+            'model = "gpt-6-luna"\n'
+            'model_reasoning_effort = "low"\n'
             'sandbox_mode = "read-only"\n\n'
             'developer_instructions = """\n'
             "Verify APIs, specs, and architectural decisions using `obsidian_search` and `obsidian_read_section`.\n"
@@ -581,6 +587,8 @@ def init_codex_agents(target_dir: str | None = None) -> str:
             '"""\n'
         ),
         "coder.toml": (
+            'model = "gpt-6-sol"\n'
+            'model_reasoning_effort = "medium"\n'
             'sandbox_mode = "workspace-write"\n\n'
             'developer_instructions = """\n'
             "Implement only the scoped task with minimal, surgical edits.\n"
@@ -588,6 +596,8 @@ def init_codex_agents(target_dir: str | None = None) -> str:
             '"""\n'
         ),
         "tester.toml": (
+            'model = "gpt-6-luna"\n'
+            'model_reasoning_effort = "medium"\n'
             'sandbox_mode = "workspace-write"\n\n'
             'developer_instructions = """\n'
             "Verify changes using kratos_hub `verification_loop` and `run_check`.\n"

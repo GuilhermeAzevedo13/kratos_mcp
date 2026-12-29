@@ -821,3 +821,46 @@ def test_unhandled_tool_and_provider_errors_logged_to_ops(tmp_path: Path, monkey
     assert entries[0]["repo"] == "my_repo"
     assert entries[0]["status"] == "error"
     assert "RuntimeError: boom inside tool" in entries[0]["error"]
+
+
+def test_codex_exec_logs_tokens_and_errors(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import subprocess
+    from kratos_mcp.tools import offload
+
+    repo = tmp_path / "codex_repo"
+    repo.mkdir()
+    monkeypatch.setattr(offload, "_find_codex_binary", lambda: "/usr/bin/codex")
+
+    # Blocked unsafe sandbox
+    blocked = offload.codex_exec("do work", repo_path=str(repo), sandbox="danger-full-access")
+    assert "[BLOCKED" in blocked
+
+    # Successful run with --json token usage + -o last_message
+    def fake_run(cmd, **kwargs):
+        if cmd[0] == "git":
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+        out_idx = cmd.index("-o") + 1
+        Path(cmd[out_idx]).write_text("Edited src/app.ts cleanly.", encoding="utf-8")
+        stdout = (
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1200, "cached_input_tokens": 900, "output_tokens": 150}})
+            + "\n"
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    logged: list[dict] = []
+    monkeypatch.setattr(offload.subprocess, "run", fake_run)
+    monkeypatch.setattr(offload, "log_op", lambda **kw: logged.append(kw))
+
+    res = offload.codex_exec("Fix bug in src/app.ts", repo_path=str(repo), model="gpt-6-sol", sandbox="workspace-write")
+    assert "in=1200 (cached=900) out=150" in res
+    assert "Edited src/app.ts cleanly." in res
+    assert logged[-1]["tool"] == "codex_exec"
+    assert logged[-1]["status"] == "ok"
+    assert logged[-1]["raw_chars"] == 1350
+    assert logged[-1]["provider"] == "gpt-6-sol:medium"
+
+    # Task-kind automatic routing (critical -> gpt-6.3-astra + xhigh)
+    res_crit = offload.codex_exec("Audit RBAC bypass", repo_path=str(repo), task_kind="critical")
+    assert "gpt-6.3-astra (xhigh)" in res_crit
+    assert logged[-1]["provider"] == "gpt-6.3-astra:xhigh"

@@ -27,7 +27,7 @@ from kratos_mcp.tools.obsidian import (
     obsidian_upsert_note,
     record_lesson,
 )
-from kratos_mcp.tools.offload import llm_summarize, review_git_diff, run_check, verification_loop
+from kratos_mcp.tools.offload import codex_exec, llm_summarize, review_git_diff, run_check, verification_loop
 from kratos_mcp.tools.ops import harness_budget, ops_diagnose
 
 mcp = MCPServer(
@@ -85,6 +85,7 @@ for _tool_fn in (
     run_check,
     verification_loop,
     review_git_diff,
+    codex_exec,
     pack_task,
     ops_diagnose,
     harness_budget,

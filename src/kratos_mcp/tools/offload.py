@@ -561,3 +561,167 @@ def review_git_diff(
         redactions=redactions,
     )
     return out
+
+
+def _find_codex_binary() -> str | None:
+    found = shutil.which("codex")
+    if found:
+        return found
+    desktop_bin = Path("/usr/lib/chatgpt/resources/codex")
+    return str(desktop_bin) if desktop_bin.is_file() else None
+
+
+def _parse_codex_jsonl(raw_jsonl: str) -> tuple[dict[str, int], list[str]]:
+    """Extract cumulative token usage and error messages from `codex exec --json` output."""
+    usage = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+    errors: list[str] = []
+    for line in raw_jsonl.splitlines():
+        s = line.strip()
+        if not s.startswith("{"):
+            continue
+        try:
+            ev = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ev.get("usage"), dict):
+            u = ev["usage"]
+            usage["input_tokens"] += int(u.get("input_tokens") or 0)
+            usage["cached_input_tokens"] += int(u.get("cached_input_tokens") or 0)
+            usage["output_tokens"] += int(u.get("output_tokens") or 0)
+        if ev.get("type") in {"error", "turn.failed"} or ev.get("error"):
+            err_val = ev.get("message") or ev.get("error") or s[:160]
+            if isinstance(err_val, dict):
+                err_val = err_val.get("message") or json.dumps(err_val)
+            errors.append(str(err_val)[:180])
+    return usage, errors
+
+
+_CODEX_TASK_PROFILES: dict[str, tuple[str, str]] = {
+    "trivial": ("gpt-5.6-luna", "low"),
+    "explore": ("gpt-6-luna", "medium"),
+    "tests": ("gpt-6-luna", "medium"),
+    "implement": ("gpt-6-sol", "medium"),
+    "architecture": ("gpt-6.2-sol", "high"),
+    "security": ("gpt-6.2-sol", "high"),
+    "critical": ("gpt-6.3-astra", "xhigh"),
+}
+
+_VALID_CODEX_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+
+
+def codex_exec(
+    prompt: str,
+    repo_path: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    task_kind: str = "implement",
+    sandbox: str = "workspace-write",
+    timeout_sec: int = 120,
+) -> str:
+    """Run Codex non-interactively on a compact, surgical prompt with model/effort routing and ops.jsonl logging."""
+    import tempfile
+
+    timer = OpTimer()
+    root = resolve_repo_root(repo_path)
+    codex_bin = _find_codex_binary()
+    if not codex_bin:
+        msg = "FAIL: codex binary not found in PATH or /usr/lib/chatgpt/resources/codex"
+        log_op(repo=root.name, tool="codex_exec", status="error", duration_ms=timer.elapsed_ms(), error="codex_binary_not_found")
+        return msg
+
+    if sandbox not in {"read-only", "workspace-write"}:
+        msg = f"[BLOCKED: unsupported sandbox mode '{sandbox}'; allowed: read-only, workspace-write]"
+        log_op(repo=root.name, tool="codex_exec", status="error", duration_ms=timer.elapsed_ms(), error="invalid_sandbox")
+        return msg
+
+    default_model, default_effort = _CODEX_TASK_PROFILES.get(task_kind, _CODEX_TASK_PROFILES["implement"])
+    chosen_model = (model or "").strip() or default_model
+    chosen_effort = (effort or "").strip().lower() or default_effort
+    if chosen_effort not in _VALID_CODEX_EFFORTS:
+        chosen_effort = default_effort
+
+    clean_prompt, redactions = redact_text(prompt.strip())
+    clean_prompt, inj = sanitize_prompt_injection(clean_prompt)
+    redactions += inj
+    if not clean_prompt:
+        log_op(repo=root.name, tool="codex_exec", status="error", duration_ms=timer.elapsed_ms(), error="empty_prompt")
+        return "FAIL: empty prompt"
+
+    with tempfile.NamedTemporaryFile(prefix="kratos_codex_", suffix=".txt", delete=False) as tf:
+        last_msg_path = Path(tf.name)
+
+    cmd = [
+        codex_bin,
+        "exec",
+        "-C",
+        str(root),
+        "-s",
+        sandbox,
+        "-m",
+        chosen_model,
+        "-c",
+        f'model_reasoning_effort="{chosen_effort}"',
+        "--json",
+        "-o",
+        str(last_msg_path),
+        clean_prompt,
+    ]
+
+    exit_code = 1
+    raw_stdout = ""
+    raw_stderr = ""
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=max(15, min(timeout_sec, 300)),
+            check=False,
+        )
+        exit_code = proc.returncode
+        raw_stdout = proc.stdout or ""
+        raw_stderr = proc.stderr or ""
+    except subprocess.TimeoutExpired:
+        last_msg_path.unlink(missing_ok=True)
+        msg = f"FAIL (timeout after {timeout_sec}s): codex exec"
+        log_op(repo=root.name, tool="codex_exec", status="error", duration_ms=timer.elapsed_ms(), provider=f"{chosen_model}:{chosen_effort}", redactions=redactions, error="timeout")
+        return msg
+    except OSError as exc:
+        last_msg_path.unlink(missing_ok=True)
+        msg = f"FAIL (exec error): {exc}"
+        log_op(repo=root.name, tool="codex_exec", status="error", duration_ms=timer.elapsed_ms(), provider=f"{chosen_model}:{chosen_effort}", redactions=redactions, error=str(exc)[:180])
+        return msg
+
+    last_msg = ""
+    try:
+        if last_msg_path.is_file():
+            last_msg = last_msg_path.read_text(encoding="utf-8", errors="ignore").strip()
+    finally:
+        last_msg_path.unlink(missing_ok=True)
+
+    usage, json_errors = _parse_codex_jsonl(raw_stdout)
+    total_tok = usage["input_tokens"] + usage["output_tokens"]
+    body = last_msg or "\n".join(raw_stderr.splitlines()[-15:]).strip() or "(no output)"
+    clean_body, body_red = redact_text(body)
+    redactions += body_red
+
+    err_summary = "; ".join(json_errors) if json_errors else (f"exit={exit_code}" if exit_code != 0 else None)
+    header = (
+        f"<!-- codex_exec | model={chosen_model} ({chosen_effort}) | exit={exit_code} | "
+        f"in={usage['input_tokens']} (cached={usage['cached_input_tokens']}) out={usage['output_tokens']} | "
+        f"redactions={redactions} -->"
+    )
+    out, _ = truncate_text(f"{header}\n{clean_body}", max_chars=MAX_OUTPUT_CHARS)
+    log_op(
+        repo=root.name,
+        tool="codex_exec",
+        status="ok" if exit_code == 0 else "error",
+        duration_ms=timer.elapsed_ms(),
+        provider=f"{chosen_model}:{chosen_effort}",
+        raw_chars=total_tok,
+        returned_chars=len(out),
+        redactions=redactions,
+        error=err_summary[:180] if err_summary else None,
+    )
+    return out
