@@ -419,11 +419,11 @@ def detect_stack_checks(root: Path, include_audit: bool = False) -> list[tuple[s
             scripts = json.loads(pkg_json.read_text(encoding="utf-8", errors="ignore")).get("scripts") or {}
         except (OSError, json.JSONDecodeError):
             scripts = {}
-        pm = "pnpm" if (root / "pnpm-lock.yaml").is_file() else (
-            "yarn" if (root / "yarn.lock").is_file() else (
-                "bun" if (root / "bun.lockb").is_file() else "npm"
-            )
-        )
+        pm = "npm"
+        for lock_name, candidate in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lockb", "bun"), ("bun.lock", "bun")):
+            if (root / lock_name).is_file() and shutil.which(candidate):
+                pm = candidate
+                break
         for stage in ("typecheck", "lint", "build", "test"):
             if stage in scripts:
                 checks.append((stage, f"{pm} run {stage}"))
