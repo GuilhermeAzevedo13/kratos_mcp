@@ -112,6 +112,7 @@ def call_free_llm(
     system_prompt: str | None = None,
     governor: QuotaGovernor | None = None,
     task_type: str = "general",
+    max_wall_sec: float = 35.0,
 ) -> tuple[str | None, str]:
     """Call an eligible free LLM respecting quota, task_type fit & privacy."""
     gov = governor or QuotaGovernor()
@@ -124,7 +125,7 @@ def call_free_llm(
     last_err = "none"
     started = time.monotonic()
     for _ in range(10):
-        if time.monotonic() - started > 40.0:
+        if time.monotonic() - started > max_wall_sec:
             break
         spec = gov.pick_provider(
             est_tokens,
@@ -155,7 +156,7 @@ def call_free_llm(
             return None, last_err
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
             log_op(repo="free_llm", tool="call_free_llm", status="error", duration_ms=call_timer.elapsed_ms(), provider=spec.name, error=f"{type(exc).__name__}: {str(exc)[:120]}")
-            gov.mark_rate_limited(spec.name, cooldown_sec=30)
+            gov.mark_rate_limited(spec.name, cooldown_sec=600)
             continue
 
     return None, last_err

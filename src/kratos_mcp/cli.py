@@ -60,7 +60,7 @@ def normalize_task(task: str, use_free_ai: bool = True) -> tuple[str, list[str],
         "Keywords: <kw1, kw2, kw3, kw4>\n\n"
         f"Input: {clean_task[:3000]}"
     )
-    normalized, provider = call_free_llm(prompt, allow_training=False, task_type="fast")
+    normalized, provider = call_free_llm(prompt, allow_training=False, task_type="fast", max_wall_sec=15.0)
     if not normalized:
         return clean_task, _extract_keywords(clean_task), "local"
 
@@ -250,6 +250,7 @@ def pack_prompt(
             allow_training=False,
             system_prompt=_SPEC_SYSTEM_PROMPT,
             task_type=task_kind,
+            max_wall_sec=25.0,
         )
         if packed and not _looks_like_tool_call(packed):
             provider = f"{norm_provider}->{pack_provider}" if norm_provider != "local" else pack_provider
