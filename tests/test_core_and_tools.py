@@ -47,14 +47,14 @@ def test_quota_governor_respects_limits_and_cooldown(tmp_path: Path, monkeypatch
     assert spec is not None
     assert spec.name.startswith(("cerebras", "nvidia_"))
 
-    # Context-aware routing: long_context should prefer nvidia_kimi or nvidia_nemotron_ultra
+    # Context-aware routing: long_context should prefer nvidia_kimi
     spec_long = gov.pick_provider(estimated_tokens=40_000, allow_training=False, task_type="long_context")
     assert spec_long is not None
-    assert spec_long.name in {"nvidia_kimi", "nvidia_nemotron_ultra"}
+    assert spec_long.name == "nvidia_kimi"
 
     # Headroom dosing: after heavy usage on cerebras & nvidia, groq has more headroom for small requests
     gov.record_usage("cerebras", 20_000)
-    for n_name in ("nvidia_minimax", "nvidia_kimi", "nvidia_nemotron_ultra", "nvidia_laguna", "nvidia_nemotron_fast"):
+    for n_name in ("nvidia_minimax", "nvidia_kimi", "nvidia_nemotron_super", "nvidia_laguna", "nvidia_nemotron_fast"):
         gov.record_usage(n_name, 20_000)
     spec_dosed = gov.pick_provider(estimated_tokens=1_000, allow_training=False, task_type="fast")
     assert spec_dosed is not None
@@ -752,10 +752,11 @@ def test_call_free_llm_falls_through_on_404_and_410(tmp_path: Path, monkeypatch)
 
     monkeypatch.setenv("NVIDIA_API_KEY", "test-key")
     gov = QuotaGovernor(state_path=tmp_path / "quota.json")
-    gov.record_usage("nvidia_nemotron_super", 10_000)
+    failed_first: list[str] = []
 
     def fake_call(spec, prompt, sys_msg, task_type="general"):
-        if spec.name in {"nvidia_nemotron_ultra", "cloudflare_deepseek", "gemini_flash_lite", "openrouter"}:
+        if not failed_first:
+            failed_first.append(spec.name)
             req = httpx.Request("POST", "https://integrate.api.nvidia.com/v1/chat/completions")
             resp = httpx.Response(404, request=req)
             raise httpx.HTTPStatusError("404", request=req, response=resp)
@@ -763,9 +764,10 @@ def test_call_free_llm_falls_through_on_404_and_410(tmp_path: Path, monkeypatch)
 
     monkeypatch.setattr(offload, "_call_provider", fake_call)
     text, prov = offload.call_free_llm("diff", governor=gov, task_type="reasoning")
-    assert prov not in {"nvidia_nemotron_ultra", "none"}
+    assert len(failed_first) == 1
+    assert prov not in {failed_first[0], "none"}
     assert text == "- review ok"
-    assert gov.get_status()["nvidia_nemotron_ultra"]["cooldown_sec"] > 0
+    assert gov.get_status()[failed_first[0]]["cooldown_sec"] > 0
 
 
 def test_call_provider_handles_null_content_gracefully(monkeypatch) -> None:

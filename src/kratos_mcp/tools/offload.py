@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -51,6 +52,7 @@ def _call_provider(
     model_name = spec.active_model
     temp, top_p, top_k = _sampling_for(task_type)
     max_out = 2048 if task_type == "reasoning" else 1024
+    req_timeout = min(LLM_TIMEOUT_SEC, 12)
 
     if spec.kind == "gemini":
         url = f"{spec.base_url}/models/{model_name}:generateContent?key={api_key}"
@@ -64,7 +66,7 @@ def _call_provider(
                 "maxOutputTokens": max_out,
             },
         }
-        with httpx.Client(timeout=LLM_TIMEOUT_SEC) as client:
+        with httpx.Client(timeout=req_timeout) as client:
             resp = client.post(url, json=payload)
             resp.raise_for_status()
             data = resp.json()
@@ -120,7 +122,10 @@ def call_free_llm(
 
     tried: set[str] = set()
     last_err = "none"
+    started = time.monotonic()
     for _ in range(10):
+        if time.monotonic() - started > 40.0:
+            break
         spec = gov.pick_provider(
             est_tokens,
             allow_training=effective_allow_training,
@@ -144,7 +149,7 @@ def call_free_llm(
             if code in (429, 503):
                 gov.mark_rate_limited(spec.name, cooldown_sec=65)
                 continue
-            if code in (400, 401, 403, 404, 410):
+            if code in (400, 401, 402, 403, 404, 410):
                 gov.mark_rate_limited(spec.name, cooldown_sec=3600)
                 continue
             return None, last_err
