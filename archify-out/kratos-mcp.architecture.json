@@ -7,44 +7,342 @@
     "quality_profile": "showcase"
   },
   "components": [
-    { "id": "user", "type": "external", "label": "Developer", "sublabel": "PT-BR / Natural prompt", "pos": [20, 120], "size": [135, 54] },
-    { "id": "hosts", "type": "external", "label": "Codex / Claude / OpenCode", "sublabel": "Paid Orchestrator", "pos": [15, 260], "size": [172, 56] },
-
-    { "id": "pack", "type": "backend", "label": "kratos-pack", "sublabel": "spec · codex-init · barrier", "pos": [230, 120], "size": [155, 56], "tag": "FREE_AI vs CODEX" },
-    { "id": "guardrails", "type": "security", "label": "Privacy & Guardrails", "sublabel": "DLP · cmd · root · anti-inj", "pos": [445, 40], "size": [180, 56] },
-    { "id": "mcp", "type": "backend", "label": "kratos-mcp", "sublabel": "20 Tools · 4 Resources · 6 Prompts", "pos": [445, 195], "size": [180, 60], "tag": "stdio" },
-    { "id": "telemetry", "type": "database", "label": "Observability & Budget", "sublabel": "ops.jsonl · Codex · harness", "pos": [445, 360], "size": [180, 56] },
-
-    { "id": "code_tools", "type": "backend", "label": "Code, PageRank & Graph", "sublabel": "repo_map · hotspots · slice", "pos": [710, 60], "size": [175, 56] },
-    { "id": "obsidian", "type": "database", "label": "Obsidian Graph", "sublabel": "MOCs · PT/EN · colors · fix", "pos": [710, 170], "size": [175, 54] },
-    { "id": "offload", "type": "backend", "label": "Verify, Review & Offload", "sublabel": "verify_loop · review_diff", "pos": [710, 280], "size": [175, 56] },
-    { "id": "cache", "type": "database", "label": "ResponseCache", "sublabel": "SHA-256 · llm_cache.json", "pos": [710, 385], "size": [175, 50] },
-    { "id": "quota", "type": "backend", "label": "QuotaGovernor", "sublabel": "Headroom + header sync (80%)", "pos": [945, 280], "size": [175, 56] },
-
-    { "id": "freellm", "type": "cloud", "label": "Free LLM Pool (11)", "sublabel": "NVIDIA x5 · Groq · Gemini · CF · OR", "pos": [1195, 280], "size": [185, 56] }
+    {
+      "id": "user",
+      "type": "external",
+      "label": "Developer",
+      "sublabel": "PT-BR / Natural prompt",
+      "pos": [
+        20,
+        120
+      ],
+      "size": [
+        135,
+        54
+      ]
+    },
+    {
+      "id": "hosts",
+      "type": "external",
+      "label": "Codex / Claude / OpenCode",
+      "sublabel": "Paid Orchestrator",
+      "pos": [
+        15,
+        260
+      ],
+      "size": [
+        172,
+        56
+      ]
+    },
+    {
+      "id": "pack",
+      "type": "backend",
+      "label": "kratos-pack",
+      "sublabel": "spec · codex-init · barrier",
+      "pos": [
+        230,
+        120
+      ],
+      "size": [
+        155,
+        56
+      ],
+      "tag": "FREE_AI vs CODEX"
+    },
+    {
+      "id": "guardrails",
+      "type": "security",
+      "label": "Privacy & Guardrails",
+      "sublabel": "DLP · cmd · root · anti-inj",
+      "pos": [
+        445,
+        40
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "kratos-mcp",
+      "sublabel": "26 Tools · 4 Resources · 6 Prompts",
+      "pos": [
+        445,
+        195
+      ],
+      "size": [
+        180,
+        60
+      ],
+      "tag": "stdio"
+    },
+    {
+      "id": "telemetry",
+      "type": "database",
+      "label": "Observability & Budget",
+      "sublabel": "ops.jsonl · p95 · Codex",
+      "pos": [
+        445,
+        360
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "code_tools",
+      "type": "backend",
+      "label": "Code, PageRank & Graph",
+      "sublabel": "repo_map · BM25 · slice",
+      "pos": [
+        710,
+        60
+      ],
+      "size": [
+        175,
+        56
+      ]
+    },
+    {
+      "id": "obsidian",
+      "type": "database",
+      "label": "Obsidian Graph",
+      "sublabel": "MOCs · ideas · colors · fix",
+      "pos": [
+        710,
+        170
+      ],
+      "size": [
+        175,
+        54
+      ]
+    },
+    {
+      "id": "offload",
+      "type": "backend",
+      "label": "Verify, Review & Offload",
+      "sublabel": "verify · review · codex_exec",
+      "pos": [
+        710,
+        280
+      ],
+      "size": [
+        175,
+        56
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "ResponseCache",
+      "sublabel": "SHA-256 · llm_cache.json",
+      "pos": [
+        710,
+        385
+      ],
+      "size": [
+        175,
+        50
+      ]
+    },
+    {
+      "id": "prod_tools",
+      "type": "cloud",
+      "label": "Prod & Issue Tools",
+      "sublabel": "audit · railway logs · issue",
+      "pos": [
+        1195,
+        170
+      ],
+      "size": [
+        175,
+        56
+      ]
+    },
+    {
+      "id": "quota",
+      "type": "backend",
+      "label": "QuotaGovernor",
+      "sublabel": "Headroom + auto-degrade",
+      "pos": [
+        945,
+        280
+      ],
+      "size": [
+        175,
+        56
+      ]
+    },
+    {
+      "id": "freellm",
+      "type": "cloud",
+      "label": "Free LLM Pool (11)",
+      "sublabel": "NVIDIA x5 · Groq · Gemini · CF · OR",
+      "pos": [
+        1195,
+        280
+      ],
+      "size": [
+        185,
+        56
+      ]
+    }
   ],
   "boundaries": [
-    { "kind": "region", "label": "Local Zero-Token Layer (/home/guilherme/Documentos/mcp)", "wraps": ["pack", "guardrails", "mcp", "telemetry", "code_tools", "obsidian", "offload", "cache", "quota"] },
-    { "kind": "security-group", "label": "Sanitized External Calls Only", "wraps": ["freellm"] }
+    {
+      "kind": "region",
+      "label": "Local Zero-Token Layer (/home/guilherme/Documentos/mcp)",
+      "wraps": [
+        "pack",
+        "guardrails",
+        "mcp",
+        "telemetry",
+        "code_tools",
+        "obsidian",
+        "offload",
+        "cache",
+        "quota"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Sanitized External Calls Only",
+      "wraps": [
+        "freellm",
+        "prod_tools"
+      ]
+    }
   ],
   "connections": [
-    { "id": "u-pack", "from": "user", "to": "pack", "label": "CLI pre-pack", "variant": "emphasis" },
-    { "id": "u-hosts", "from": "user", "to": "hosts", "label": "chat prompt" },
-    { "id": "pack-hosts", "from": "pack", "to": "hosts", "label": "route=CODEX", "variant": "dashed", "fromSide": "bottom", "toSide": "right" },
-    { "id": "pack-mcp", "from": "pack", "to": "mcp", "label": "ensemble + outlines" },
-    { "id": "hosts-mcp", "from": "hosts", "to": "mcp", "label": "MCP stdio", "variant": "emphasis" },
-    { "id": "mcp-guard", "from": "mcp", "to": "guardrails", "label": "0ms check", "variant": "security", "fromSide": "top", "toSide": "bottom" },
-    { "id": "mcp-code", "from": "mcp", "to": "code_tools", "label": "progressive read" },
-    { "id": "mcp-obs", "from": "mcp", "to": "obsidian", "label": "exemplars" },
-    { "id": "mcp-off", "from": "mcp", "to": "offload", "label": "lint/test/sum" },
-    { "id": "off-cache", "from": "offload", "to": "cache", "label": "0-tok hit", "fromSide": "bottom", "toSide": "top" },
-    { "id": "off-quota", "from": "offload", "to": "quota", "label": "task_type" },
-    { "id": "quota-llm", "from": "quota", "to": "freellm", "label": "redacted", "variant": "security" },
-    { "id": "mcp-tel", "from": "mcp", "to": "telemetry", "label": "NTP ops + loops", "fromSide": "bottom", "toSide": "top" }
+    {
+      "id": "u-pack",
+      "from": "user",
+      "to": "pack",
+      "label": "CLI pre-pack",
+      "variant": "emphasis"
+    },
+    {
+      "id": "u-hosts",
+      "from": "user",
+      "to": "hosts",
+      "label": "chat prompt"
+    },
+    {
+      "id": "pack-hosts",
+      "from": "pack",
+      "to": "hosts",
+      "label": "route=CODEX",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "pack-mcp",
+      "from": "pack",
+      "to": "mcp",
+      "label": "ensemble + outlines"
+    },
+    {
+      "id": "hosts-mcp",
+      "from": "hosts",
+      "to": "mcp",
+      "label": "MCP stdio",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mcp-guard",
+      "from": "mcp",
+      "to": "guardrails",
+      "label": "0ms check",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "mcp-code",
+      "from": "mcp",
+      "to": "code_tools",
+      "label": "progressive read"
+    },
+    {
+      "id": "mcp-obs",
+      "from": "mcp",
+      "to": "obsidian",
+      "label": "exemplars"
+    },
+    {
+      "id": "mcp-off",
+      "from": "mcp",
+      "to": "offload",
+      "label": "lint/test/sum"
+    },
+    {
+      "id": "off-cache",
+      "from": "offload",
+      "to": "cache",
+      "label": "0-tok hit",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "off-quota",
+      "from": "offload",
+      "to": "quota",
+      "label": "task_type"
+    },
+    {
+      "id": "quota-llm",
+      "from": "quota",
+      "to": "freellm",
+      "label": "redacted",
+      "variant": "security"
+    },
+    {
+      "id": "mcp-prod",
+      "from": "mcp",
+      "to": "prod_tools",
+      "label": "read-only / DLP"
+    },
+    {
+      "id": "mcp-tel",
+      "from": "mcp",
+      "to": "telemetry",
+      "label": "NTP ops + loops",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
   ],
   "cards": [
-    { "dot": "emerald", "title": "Token Reduction & Graph", "items": ["0-tok PageRank repo_map + detect_hotspots + progressive code_read_slice", "kratos-pack: --spec (validated MD), --init-codex (multi-agent), --session-context", "Obsidian Knowledge Graph: auto-decentralize, PT<->EN synonyms, MOCs, auto colors"] },
-    { "dot": "cyan", "title": "Free AI Verify & Review", "items": ["verification_loop (typecheck/lint/build/test + diff) & review_git_diff (severity)", "11 free slots: NVIDIA NIM (5), Groq, Gemini, Cloudflare, Codestral, OpenRouter, Kilo", "Headroom-first dosing + HTTP x-ratelimit sync (80%) + SHA-256 ResponseCache"] },
-    { "dot": "rose", "title": "Guardrails, Modes & Observability", "items": ["MCP Modes (mode_dev, mode_review, mode_research) + record_lesson (Troubleshooting/)", "Blocks .env/keys, unsafe cmds, traversal; scrubs secrets & prompt injection", "harness_budget (<20k always-on) + ops.jsonl + ~/.codex/sessions + loop detector"] }
+    {
+      "dot": "emerald",
+      "title": "Code, Graph & Ideas",
+      "items": [
+        "PageRank repo_map, BM25 code_search ranking, and progressive code_read_slice",
+        "obsidian_capture_idea, MOCs, graph colors, and broken-link repair",
+        "kratos-pack: validated --spec and assemble_sectioned_prompt budget"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Offload & Production",
+      "items": [
+        "verification_loop, review_git_diff, and codex_exec",
+        "QuotaGovernor.mark_degraded cools down failing providers",
+        "audit_logs / audit_dates and read-only railway_prod_logs; kratos_issue drafts or publishes"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Guardrails & Observability",
+      "items": [
+        "DLP, command and path checks, and prompt-injection filtering",
+        "ops_diagnose reports p95 latency from ops.jsonl and Codex usage",
+        "73 passing tests in v0.3.0"
+      ]
+    }
   ]
 }

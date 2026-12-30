@@ -27,7 +27,6 @@ from kratos_mcp.tools.obsidian import (
     obsidian_read_section,
     obsidian_reindex_graph,
     obsidian_search,
-    obsidian_capture_idea,
     obsidian_upsert_note,
     record_lesson,
 )
@@ -86,6 +85,7 @@ for _tool_fn in (
     obsidian_search,
     obsidian_read_section,
     obsidian_upsert_note,
+    obsidian_capture_idea,
     obsidian_reindex_graph,
     record_lesson,
     llm_summarize,

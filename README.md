@@ -1,441 +1,230 @@
-<p align="center">
-  <img src="assets/hero.jpg" alt="Kratos MCP - Token-Saving Hub, PageRank & Obsidian Graph" width="100%" />
-</p>
+![Kratos MCP hero](assets/hero.jpg)
 
-# Kratos MCP (`kratos-mcp` + `kratos-pack`)
+# Kratos MCP
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![MCP](https://img.shields.io/badge/MCP-20%20Tools%20%C2%B7%204%20Resources%20%C2%B7%206%20Prompts-8A2BE2)
-![Zero-Token Core](https://img.shields.io/badge/Local%20Core-0%20LLM%20Tokens%20(PageRank%20%2B%20Hotspots)-10B981)
-![Free AI Pool](https://img.shields.io/badge/Free%20AI%20Pool-11%20Slots%20(Headroom--First)-06B6D4)
-![Obsidian](https://img.shields.io/badge/Memory-Obsidian%20Knowledge%20Graph-A855F7)
+**v0.3.0 · 26 tools · 4 resources · 6 prompts**
 
-**Hub de economia de tokens, Mapa PageRank, Legacy-Shielding, Offload em LLMs gratuitos e Grafo de Conhecimento no Obsidian para Codex, Claude Code, Antigravity e OpenCode.**
+Kratos MCP helps coding assistants find the right context before they edit. It combines local code search, repository maps, an Obsidian knowledge base, safe checks, and optional free AI providers. `kratos-mcp` is the MCP server; `kratos-pack` is the command line tool for preparing a task before a chat.
 
-O Kratos MCP **não substitui** o Codex ou o Claude — ele atua como um plano de controle local (`stdio`) e pré-empacotador (`kratos-pack`) para que agentes autônomos naveguem repositórios com precisão cirúrgica, gastem o mínimo possível de tokens pagos e preservem memória técnica entre sessões.
+## Architecture
 
----
+![Kratos MCP architecture](assets/kratos-mcp-architecture.svg)
 
-## Por que o Kratos MCP existe
+![Architecture overview](assets/architecture.jpg)
 
-Quando agentes de código trabalham em repositórios reais, três falhas acontecem o tempo todo:
-
-1. **Inchaço de contexto e leitura às cegas:** o agente queima milhares de tokens lendo arquivos inteiros, `lockfiles` e `graph.json` gigantes antes de achar os módulos centrais.
-2. **Logs e diffs caros no histórico:** rodar `lint`/`build`/`test` ou revisar `git diff` diretamente no modelo pago polui a janela de contexto e acelera o consumo de cota.
-3. **Amnésia entre sessões e refatoração de legado:** ao trocar de chat ou harness, decisões arquiteturais se perdem e regras legadas críticas acabam sendo "limpas" por engano.
-
-O **Kratos MCP** resolve isso combinando um **núcleo local de 0 tokens** (PageRank, hotspots legados, `code_outline`, `code_read_slice`, orçamento *always-on*, DLP) + **pool de 11 slots gratuitos de LLM** + **grafo vivo no Obsidian**.
-
----
-
-## Arquitetura
-
-<p align="center">
-  <img src="assets/architecture.jpg" alt="Kratos MCP Architecture" width="100%" />
-</p>
-
-```text
-  Developer (PT-BR / Prompt)
-        │
-        ├──► kratos-pack CLI (--spec · --init-codex · --session-context)
-        │
-        ▼
-  Codex / Claude Code / Antigravity / OpenCode
-        │
-        │  MCP stdio
-        ▼
- ┌─────────────────────────────────────────────────────────────────────────┐
- │                Núcleo Local — 0 Tokens Pagos (kratos-mcp)               │
- │                                                                         │
- │  • Privacy & Guardrails : DLP · sandbox · anti-injection · harness_budget│
- │  • Code & PageRank      : repo_map · detect_hotspots · outline · slice  │
- │  • Obsidian Graph       : auto-split · PT↔EN · MOCs · cores · lessons   │
- │  • Observability/Cache  : ops.jsonl · Codex usage · SHA-256 cache       │
- └───────────────────────────────────┬─────────────────────────────────────┘
-                                     │  somente texto sanitizado
-                                     ▼
- ┌─────────────────────────────────────────────────────────────────────────┐
- │              Camada Gratuita (QuotaGovernor — margem 80%)               │
- │  NVIDIA NIM (5) · Groq · Gemini · Cloudflare · Mistral · OpenRouter     │
- └─────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    Developer --> Pack[kratos-pack]
+    Developer --> Client[Codex / Claude / Antigravity]
+    Pack --> Client
+    Client --> MCP[kratos-mcp]
+    MCP --> Code[Code and graph]
+    MCP --> Notes[Obsidian]
+    MCP --> Checks[Checks and Codex]
+    MCP --> Prod[Production logs and issues]
+    Checks --> Quota[QuotaGovernor]
+    Quota --> Free[Optional free AI]
+    MCP --> Ops[ops.jsonl]
 ```
 
----
+Local search starts with a small repository map. BM25 ranks text matches, then exact line slices keep the context short. Optional AI calls pass through secret redaction, provider selection, and a response cache. `QuotaGovernor.mark_degraded` gives a failing provider a cooldown before another provider is tried.
 
-## Catálogo Completo (`20 Tools · 4 Resources · 6 Prompts`)
-
-### MCP Tools
-
-| Categoria | Tools | O que fazem |
-| :--- | :--- | :--- |
-| **Código & PageRank (0 tokens)** | `repo_overview`, `repo_map`, `detect_hotspots`, `code_search`, `code_outline`, `code_read_slice` | Mapa PageRank com `token_budget`, detecção de `LEGACY`/`HACK`/alto acoplamento, busca paginada (`rg`), outline AST e leitura por fatia (`expand_block=True`). |
-| **Grafo de Código** | `graph_summary`, `graph_query` | Consulta `graphify-out/graph.json` com `--budget` rígido e fallback BFS local. |
-| **Obsidian & Grafo** | `obsidian_search`, `obsidian_read_section`, `obsidian_upsert_note`, `obsidian_reindex_graph`, `record_lesson` | Busca por recência, leitura por seção, descentralização automática por tópico, links bidirecionais, sinônimos PT↔EN, MOCs (`_Index.md`), cores no `graph.json`, arquivamento (`Archive/`) e lições em `Troubleshooting/`. |
-| **Offload, Verify & Review (Free AI)** | `pack_task`, `llm_summarize`, `run_check`, `verification_loop`, `review_git_diff` | Sumarização com Map-Reduce/Cache, gate completo `typecheck/lint/build/test + git diff --stat` e code review de `git diff` por severidade após redação DLP. |
-| **Observabilidade & Budget** | `ops_diagnose`, `harness_budget` | Telemetria `ops.jsonl`, leitura de sessões do Codex, detector de *friction loops* e auditoria de tokens *always-on* (`< 20k tokens`). |
-
-### MCP Resources & Prompts
-
-- **Resources (`kratos://`):** `kratos://quota`, `kratos://ops/summary`, `kratos://obsidian/{project}`, `kratos://graph/{project}`.
-- **Prompts:** `mode_dev`, `mode_review`, `mode_research`, `analyze_before_edit`, `review_diff`, `spec_driven_task`.
-
-### CLI `kratos-pack`
-
-| Comando | Função |
-| :--- | :--- |
-| `kratos-pack "tarefa" --repo <path>` | Empacota contexto (`Obsidian + Graphify + code_search + outline`) e decide rota `FREE_AI` vs `CODEX`. |
-| `kratos-pack "tarefa" --repo <path> --spec <nome>` | Gera `spec.md`, `plan.md` e `tasks.md` no Obsidian com validação anti-tool-call. |
-| `kratos-pack --init-codex --repo <path>` | Cria `.codex/config.toml` (`multi_agent = true`), 5 papéis (`explorer`, `reviewer`, `docs-researcher`, `coder`, `tester`) e hook `SessionStart`. |
-| `kratos-pack --session-context --repo <path>` | Imprime contexto compacto de abertura (Git, checks da stack, notas do Obsidian). |
-| `kratos-pack --reindex-obsidian` | Reindexa o vault inteiro (links quebrados, frontmatter, MOCs, compactação e cores). |
-| `kratos-pack --diagnose` | Exibe estatísticas, cota dos provedores e diagnóstico de falhas. |
-
----
-
-## Pré-requisitos no computador (Linux, Windows e macOS)
-
-### Obrigatórios
-
-- **Python `>= 3.10`** (o `uv` também pode gerenciar/baixar automaticamente).
-- **`uv`** (gerenciador de pacotes e execução usado pelo `kratos-mcp` e `kratos-pack`).
-- **Git** (usado para detectar automaticamente a raiz dos repositórios).
-- **Cliente MCP / Agente:** Codex, Claude Code, Claude Desktop, Cursor, Antigravity ou compatível.
-
-### Recomendados (opcionais)
-
-- **`ripgrep` (`rg`):** acelera bastante o `code_search` (sem ele, o MCP usa busca nativa em Python como fallback).
-- **Obsidian + Vault local:** necessário apenas se quiser usar a memória persistente, notas por tópico e grafo de conhecimento (`KRATOS_OBSIDIAN_VAULT` no `.env`).
-- **`graphify`:** opcional para consultar grafos `graphify-out/graph.json` (sem ele, há fallback BFS local).
-- **Chaves de API gratuitas no `.env`:** recomendadas para o `kratos-pack` / `llm_summarize` / `run_check` (sem chaves, `kratos-pack --no-ai` continua funcionando localmente).
-
-### Comandos de instalação por sistema operacional
-
-#### Linux (Ubuntu / Debian)
-
-```bash
-sudo apt update && sudo apt install -y python3 git ripgrep
-curl -LsSf https://astral.sh/uv/install.sh | sh
+```mermaid
+flowchart TD
+    A[Search notes and graph] --> B[Map repository and rank matches]
+    B --> C[Read only relevant lines]
+    C --> D[Edit]
+    D --> E[Run checks and review diff]
+    E --> F[Save useful lessons]
 ```
 
-> *Obsidian (opcional):* baixe o AppImage/`.deb` em <https://obsidian.md/download> ou via Flatpak (`flatpak install flathub md.obsidian.Obsidian`).
+## Tool catalog
 
-#### Windows (PowerShell)
+### Code & Graph (8)
 
-```powershell
-winget install --id Python.Python.3.12 -e
-winget install --id Git.Git -e
-winget install --id astral-sh.uv -e
-winget install --id BurntSushi.ripgrep.MSVC -e
+| Tool | What it does |
+| --- | --- |
+| `repo_overview` | Shows a short directory overview. |
+| `repo_map` | Ranks important files and symbols with PageRank. |
+| `detect_hotspots` | Finds large or risky areas before a change. |
+| `code_search` | Searches code with BM25 ranking and pagination. |
+| `code_outline` | Lists symbols and line numbers without full bodies. |
+| `code_read_slice` | Reads an exact line range or logical block. |
+| `graph_summary` | Summarizes an existing repository graph. |
+| `graph_query` | Answers a focused question from that graph. |
+
+### Obsidian & Ideas (6)
+
+| Tool | What it does |
+| --- | --- |
+| `obsidian_search` | Finds notes by topic. |
+| `obsidian_read_section` | Reads one note section. |
+| `obsidian_upsert_note` | Creates or updates a section. |
+| `obsidian_capture_idea` | Captures an idea in the vault. |
+| `obsidian_reindex_graph` | Refreshes links, MOCs, and graph colors. |
+| `record_lesson` | Saves a solved problem under `Troubleshooting/`. |
+
+### Offload & Codex (6)
+
+| Tool | What it does |
+| --- | --- |
+| `llm_summarize` | Shortens long text with an optional free AI provider. |
+| `run_check` | Runs one allowed check and returns a compact result. |
+| `verification_loop` | Runs relevant checks and summarizes failures. |
+| `review_git_diff` | Reviews the current diff by severity. |
+| `codex_exec` | Runs a bounded Codex task and reports usage. |
+| `pack_task` | Builds a short task prompt from local context. |
+
+### Production Logs & Issues (4)
+
+| Tool | What it does |
+| --- | --- |
+| `audit_logs` | Reads configured audit events with redaction. |
+| `audit_dates` | Reads audit events for a date range. |
+| `railway_prod_logs` | Reads bounded Railway deploy, build, or HTTP logs. It does not change production. |
+| `kratos_issue` | Builds a redacted issue draft; `publish=true` can publish through GitHub CLI. |
+
+### Observability (2)
+
+| Tool | What it does |
+| --- | --- |
+| `ops_diagnose` | Summarizes `ops.jsonl`, errors, and p95 latency. |
+| `harness_budget` | Checks always-on instruction size and context cost. |
+
+## Resources and prompts
+
+The four MCP resources are `kratos://quota` (provider headroom), `kratos://ops/summary` (recent operations), `kratos://obsidian/{project}` (project notes), and `kratos://graph/{project}` (project graph).
+
+The six prompts are `analyze_before_edit`, `review_diff`, `spec_driven_task`, `mode_dev`, `mode_review`, and `mode_research`. They give the assistant a short workflow for the named task.
+
+## Prerequisites
+
+- **All systems:** Python 3.10 or newer, Git, and an MCP client. Install `uv` for the commands below.
+- **Linux:** a terminal and Python available on `PATH`.
+- **Windows:** PowerShell and Python available on `PATH`; use Windows paths when setting environment variables.
+- **macOS:** Terminal and Python from Homebrew or another current Python installation.
+- **Optional:** Obsidian for notes, Railway CLI for production log reads, and GitHub CLI (`gh`) for issue publishing. Log in to those CLIs before using their tools.
+
+## Installation & Free LLM `.env` Guide
+
+From the project directory:
+
+```sh
+uv venv
+uv pip install -e .
+kratos-pack --help
 ```
 
-> *Obsidian (opcional):* `winget install --id Obsidian.Obsidian -e`.  
-> Após instalar o `uv`, reabra o terminal para atualizar o `PATH`.
+If you do not use `uv`, create a Python virtual environment and run `python -m pip install -e .`. On Windows, activate `.venv\\Scripts\\Activate.ps1`; on Linux and macOS, use `source .venv/bin/activate`.
 
-#### macOS (Homebrew)
+The local code and graph tools do not need an AI key. For optional free AI, create a local `.env` file and add only providers you use. Get keys from the provider's own dashboard: [Google AI Studio](https://aistudio.google.com/), [Groq](https://console.groq.com/), [NVIDIA NIM](https://build.nvidia.com/), [Cloudflare](https://dash.cloudflare.com/), [OpenRouter](https://openrouter.ai/), or [Mistral](https://console.mistral.ai/). Free limits can change; check each provider before relying on it.
 
-```bash
-brew install python@3.12 git uv ripgrep
+```dotenv
+# Add only the providers you use. Keep real values private.
+GEMINI_API_KEY=
+GROQ_API_KEY=
+NVIDIA_API_KEY=
+CLOUDFLARE_ACCOUNT_ID=
+CLOUDFLARE_API_TOKEN=
+OPENROUTER_API_KEY=
+MISTRAL_API_KEY=
 ```
 
-> *Obsidian (opcional):* `brew install --cask obsidian`.
+Optional production settings belong in the same local `.env`. Supply your own endpoints, paths, account, and allowed projects. Never commit this file.
 
----
-
-## 1. Instalação
-
-```bash
-cd /home/guilherme/Documentos/mcp
-uv sync --extra dev
-cp .env.example .env
+```dotenv
+KRATOS_AUDIT_API_BASE_URL=
+KRATOS_AUDIT_LOGIN_BASE_URL=
+KRATOS_AUDIT_LOGIN_PATH=
+KRATOS_AUDIT_LOGS_PATH=
+KRATOS_AUDIT_DATES_PATH=
+KRATOS_AUDIT_EMAIL=
+KRATOS_AUDIT_PASSWORD=
+KRATOS_AUDIT_PROFILE_ROLE=
+KRATOS_AUDIT_PROFILE_ORIGEM=
+KRATOS_AUDIT_PROFILE_ORIGEM_ID=
+KRATOS_AUDIT_TIMEOUT_SEC=30
+KRATOS_RAILWAY_ALLOWED_PROJECTS=
+KRATOS_GITHUB_DEFAULT_REPO=
 ```
 
----
+`KRATOS_AUDIT_LOGIN_BASE_URL` is optional when login and audit calls share a base URL. Profile headers are optional. Set `KRATOS_RAILWAY_ALLOWED_PROJECTS` to a comma-separated allowlist. Set `KRATOS_GITHUB_DEFAULT_REPO` to an `owner/repo` value if you want issue publishing without passing a repository each time. Audit and Railway results are bounded and redacted, but only grant the credentials they need.
 
-## 2. Tutorial: Como pegar as API Keys gratuitas (`.env`)
+## Integration guides
 
-Você **não precisa de todas** — configurar 2 ou 3 já garante ótima rotação. Chaves vazias no `.env` são ignoradas automaticamente.
+Run the commands from the project directory. Replace the example path with your checkout's absolute path. Restart your client after adding the server.
 
-### A) Google AI Studio (`GEMINI_API_KEY`) — *sem cartão, ótima janela (`250k TPM`)*
+### Antigravity
 
-1. Acesse <https://aistudio.google.com/apikey> e entre com sua conta Google.
-2. Clique em **Create API key**.
-3. Selecione ou crie um projeto padrão e copie a chave (`AIza...`).
-4. Cole em `GEMINI_API_KEY=` no `.env`.
-
-### B) Groq (`GROQ_API_KEY`) — *sem cartão, muito rápido*
-
-1. Acesse <https://console.groq.com/keys> e entre com sua conta.
-2. Vá em **API Keys** → **Create API Key**.
-3. Dê um nome (ex.: `kratos-mcp`) e clique em **Submit**.
-4. Copie a chave (`gsk_...`, ela aparece uma única vez) para `GROQ_API_KEY=` no `.env`.
-
-### C) NVIDIA NIM (`NVIDIA_API_KEY`) — *1 única chave libera vários modelos (`40 RPM`)*
->
-> Exige verificação por número de telefone. Uma única `NVIDIA_API_KEY` dá acesso a todos os modelos *Free Endpoint* configurados (`minimax-m3.1-flash`, `kimi-k3.1-pro`, `nemotron-3-ultra-550b-a55b`, `laguna-xs-2.1`, `nemotron-3.5-lightning-30b-a3b`).
-
-1. Acesse <https://build.nvidia.com/explore/discover> e faça login.
-2. Filtre por **Free Endpoint**, abra qualquer modelo (ex.: `minimax-m3.1-flash`) e clique em **Get API Key**.
-3. Copie a chave (`nvapi-...`) para `NVIDIA_API_KEY=` no `.env`.
-
-### D) Cloudflare Workers AI (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`) — *sem cartão (`10.000 neurons/dia`)*
-
-1. Acesse <https://dash.cloudflare.com/> e entre na sua conta.
-2. **Account ID:** olhe a URL do painel (`dash.cloudflare.com/<ACCOUNT_ID>/...`) ou a coluna lateral direita em *Account home* e copie os 32 caracteres para `CLOUDFLARE_ACCOUNT_ID=`.
-3. **API Token:** clique no ícone do perfil (canto superior direito) → **My Profile** → **API Tokens** → **Create Token** (ou acesse `https://dash.cloudflare.com/profile/api-tokens`).
-4. Clique em **Start from scratch (`Custom`)**, dê um nome (ex.: `kratos_mcp`) e adicione as permissões:
-   - **Account** → **Workers AI** → **Read**
-   - **Account** → **Workers AI** → **Edit**
-5. Em *Account resources*, deixe sua conta selecionada; em *Token expiration*, escolha **No expiration** (ou **1 year**).
-6. Clique em **Continue to summary** → **Create Token** e cole o token em `CLOUDFLARE_API_TOKEN=` no `.env`.
-
-### E) OpenRouter (`OPENROUTER_API_KEY`) — *sem cartão para modelos `:free` (`50 req/dia`)*
-
-1. Acesse <https://openrouter.ai/settings/keys> e faça login.
-2. Clique em **Create API Key**, dê um nome e deixe *Credit limit* em branco.
-3. Copie a chave (`sk-or-...`) para `OPENROUTER_API_KEY=` no `.env`.
-
-### F) Mistral / Codestral (`MISTRAL_API_KEY`) — *exige verificação de telefone (`2.000 req/dia`)*
-
-1. Acesse <https://codestral.mistral.ai/> (ou <https://console.mistral.ai/api-keys/>).
-2. Faça a verificação de telefone e gere uma chave em **API Keys** → **Create new key**.
-3. Cole em `MISTRAL_API_KEY=` no `.env`.
-
-### G) Observações sobre Cerebras e Kilo Gateway
-
-- **Cerebras (`CEREBRAS_API_KEY`):** passou a exigir cadastro de método de pagamento como verificação anti-abuso antes de liberar a API. Se não quiser cadastrar cartão, deixe `CEREBRAS_API_KEY=` vazio.
-- **Kilo Gateway:** funciona **sem conta e sem chave**, mas pode usar prompts para treinamento. Por segurança vem desligado (`KRATOS_ALLOW_KEYLESS_KILO=0`). Para ativar apenas para textos/logs sanitizados, mude para `KRATOS_ALLOW_KEYLESS_KILO=1`.
-
-### Verificar provedores ativos
-
-```bash
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack --diagnose --no-ai
+```sh
+agy mcp add kratos-hub -- uv run --directory /absolute/path/to/mcp kratos-mcp
 ```
 
-Na seção `Quota status (configured providers)` devem aparecer os provedores configurados com `100% free`.
+### Codex
 
----
-
-## 3. Integrar ao Codex (Global — qualquer chat e repositório)
-
-### A) Via CLI (`codex mcp add`)
-
-- **Linux:**
-
-  ```bash
-  /usr/lib/chatgpt/resources/codex mcp add kratos_hub -- /home/guilherme/.local/bin/uv run --directory /home/guilherme/Documentos/mcp kratos-mcp
-  ```
-
-- **macOS:**
-
-  ```bash
-  codex mcp add kratos_hub -- "$(which uv)" run --directory /caminho/para/mcp kratos-mcp
-  ```
-
-- **Windows (PowerShell):**
-
-  ```powershell
-  codex mcp add kratos_hub -- "$env:USERPROFILE\.local\bin\uv.exe" run --directory C:\caminho\para\mcp kratos-mcp
-  ```
-
-### B) Alternativa manual (`config.toml`)
-
-- **Linux / macOS:** `~/.codex/config.toml`
-- **Windows:** `%USERPROFILE%\.codex\config.toml`
-
-```toml
-# Exemplo Linux/macOS (no Windows use C:\\caminho\\para\\mcp e uv.exe)
-[mcp_servers.kratos_hub]
-command = "/home/guilherme/.local/bin/uv"
-args = ["run", "--directory", "/home/guilherme/Documentos/mcp", "kratos-mcp"]
+```sh
+codex mcp add kratos-hub -- uv run --directory /absolute/path/to/mcp kratos-mcp
+codex mcp list
 ```
 
-### Confirmar integração e o que deve aparecer
+A short global `AGENTS.md` helps Codex use the server across repositories. Put it in your Codex home directory and adjust it to your own workflow:
 
-Rode `codex mcp list` (no Linux com app desktop: `/usr/lib/chatgpt/resources/codex mcp list`):
-
-```text
-Name        Command                        Args                                                      Cwd  Status   Auth
-kratos_hub  /home/guilherme/.local/bin/uv  run --directory /home/guilherme/Documentos/mcp kratos-mcp -    enabled  Unsupported
+```markdown
+# Global workflow
+- Start with obsidian_search, graph_query, or code_search.
+- Use repo_map and code_outline before code_read_slice; read only the lines needed.
+- For a spec in Specs/, follow its Non-Goals and complete only the next open task.
+- Use run_check or verification_loop, then review_git_diff.
+- Use codex_exec for a bounded task when useful. Check quota headroom first; let degraded providers cool down.
+- Save useful decisions with obsidian_upsert_note and solved bugs with record_lesson.
 ```
 
-> **`Auth: Unsupported` é esperado** para servidores MCP locais via `stdio` (o mesmo aparece para `node_repl` e `cua_repl`). O importante é `Status: enabled`.
+This is a lean BMAD style workflow: discover, plan, build, and review with small context at each step. Keep global instructions short so they do not consume the task budget.
 
-### Configurar instruções globais (`AGENTS.md`)
+### Claude Code and Claude Desktop
 
-Para não precisar repetir em todo chat que o Codex deve usar o `kratos_hub`:
-
-- **Linux / macOS:** `~/.codex/AGENTS.md`
-- **Windows:** `%USERPROFILE%\.codex\AGENTS.md`
-
-```bash
-# Linux / macOS
-cat << 'EOF' > ~/.codex/AGENTS.md
-# Regras globais de economia de tokens (kratos_hub)
-- **Spec-Driven (`.specs/`):** se existir `.specs/<feature>/tasks.md`, leia `spec.md` (respeite estritamente `Non-Goals`), `plan.md` e execute APENAS a próxima task `- [ ]`, marcando `- [x]` ao concluir.
-- **Planejamento inicial:** em tarefas grandes/multi-repo sem `.specs/`, chame `pack_task` antes de explorar arquivos.
-- **Memória e grafo primeiro:** consulte `obsidian_search` / `obsidian_read_section` (ou Resource `kratos://obsidian/{project}`) e `graph_summary` / `graph_query` (ou `kratos://graph/{project}`) antes de varrer código.
-- **Leitura progressiva:** nunca leia arquivos inteiros nem `graphify-out/graph.json`. Use `repo_overview` → `code_search` (com `offset` para paginar) → `code_outline` → `code_read_slice` (use `expand_block=True` para funções/blocos inteiros).
-- **Offload e checks na camada Free:** use `llm_summarize` para arquivos/logs grandes e `run_check` para `lint`, `build` e `test` (nunca despeje logs longos no histórico).
-- **Segurança:** nunca leia `.env`, chaves ou segredos; respeite a fronteira do repositório.
-- **Memória persistente e diagnóstico:** ao finalizar uma tarefa relevante, registre arquivos, decisões e `tags` via `obsidian_upsert_note`. Use `ops_diagnose` (ou `kratos://ops/summary`, `kratos://quota`) se houver falhas repetidas.
-EOF
+```sh
+claude mcp add kratos-hub -- uv run --directory /absolute/path/to/mcp kratos-mcp
 ```
 
-### Reiniciar o Codex
+For Claude Desktop, add a `kratos-hub` entry to its MCP configuration using `uv` as the command and `run --directory /absolute/path/to/mcp kratos-mcp` as the arguments. Use an absolute path, save the configuration, and restart Claude Desktop. On Windows, use the full path to `uv.exe` if it is not on `PATH`.
 
-Após adicionar o `kratos_hub` e criar o `~/.codex/AGENTS.md`, **feche e reabra o Codex** (ou inicie uma nova sessão/chat). A partir daí, qualquer conversa em qualquer repositório já terá as tools, resources e prompts do `kratos_hub` ativos automaticamente.
+## `kratos-pack` CLI
 
----
+`kratos-pack` gathers local context and builds a sectioned prompt. `assemble_sectioned_prompt` gives each section a budget, so a long source section cannot crowd out the task. The CLI can work without a free AI key.
 
-## 4. Integrar ao Claude (Claude Code / Claude Desktop)
-
-### A) Claude Code (CLI)
-
-Para registrar globalmente (`--scope user`) em qualquer projeto:
-
-```bash
-claude mcp add --scope user kratos_hub -- /home/guilherme/.local/bin/uv run --directory /home/guilherme/Documentos/mcp kratos-mcp
+```sh
+kratos-pack "Explain the login flow" --repo /path/to/repo --no-ai
+kratos-pack "Fix the failing request" --repo /path/to/repo --save
+kratos-pack "Add a feature" --repo /path/to/repo --spec feature-name --harness codex
+kratos-pack --init-codex --repo /path/to/repo
+kratos-pack --session-context --repo /path/to/repo
+kratos-pack --reindex-obsidian
+kratos-pack --diagnose --no-ai
 ```
 
-Para confirmar:
+Use `--repo` more than once for a task that spans repositories. `--spec` writes `spec.md`, `plan.md`, and `tasks.md` to the Obsidian `Specs/` area. `--init-codex` creates local Codex agent roles and a session hook.
 
-```bash
-claude mcp list
-```
+## Daily workflow
 
-*(Deve listar `kratos_hub` conectado via `stdio`.)*
+1. Search relevant notes and the graph, then map the repository.
+2. Search code, inspect outlines, and read exact slices.
+3. Pack a large task or follow the next open task in an existing spec.
+4. Make the change and run the checks that fit it.
+5. Review the diff, inspect `ops_diagnose` if a tool failed, and save a useful lesson.
 
-**Instruções globais no Claude Code (`~/.claude/CLAUDE.md`):**
+The project reports **73 passing tests** for v0.3.0. Run checks only when they fit your change.
 
-```bash
-mkdir -p ~/.claude
-cat << 'EOF' >> ~/.claude/CLAUDE.md
-# Regras de economia de tokens (kratos_hub)
-- Antes de ler arquivos diretamente, consulte `obsidian_search`, `graph_query` ou `code_search` do MCP `kratos_hub`.
-- Nunca leia arquivos inteiros nem `graphify-out/graph.json`: use `code_outline` e `code_read_slice`.
-- Use `run_check` para lint/build/test e `obsidian_upsert_note` ao concluir tarefas relevantes.
-EOF
-```
+## Archify diagrams
 
-### B) Claude Desktop
+The diagram source is `archify-out/kratos-mcp.architecture.json`. The rendered HTML is `archify-out/kratos-mcp-architecture.html`. The README uses `assets/kratos-mcp-architecture.svg` for the export and `assets/architecture.jpg` for a second view. Export the SVG after updating the source JSON.
 
-Edite o arquivo de configuração do Claude Desktop:
+## References & Books Applied
 
-- **Linux:** `~/.config/Claude/claude_desktop_config.json`
-- **macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-- **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
-
-Adicione o bloco abaixo dentro de `"mcpServers"`:
-
-```json
-{
-  "mcpServers": {
-    "kratos_hub": {
-      "command": "/home/guilherme/.local/bin/uv",
-      "args": ["run", "--directory", "/home/guilherme/Documentos/mcp", "kratos-mcp"]
-    }
-  }
-}
-```
-
-Depois, **feche completamente e reabra o Claude Desktop** (verifique pelo ícone de ferramentas/martelo ou conectores se `kratos_hub` aparece ativo).
-
----
-
-## 5. Uso no dia a dia
-
-### Antes do Codex (`kratos-pack` — zero tokens pagos na descoberta)
-
-Organiza o contexto localmente (`Obsidian` + `Graphify` + `code_search` + IA free) e gera um prompt curto para colar no Codex:
-
-```bash
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack "alterar card em condominios - acesso rapido - reconhecedores faciais" --repo /home/guilherme/Documentos/APPIS/interfone-virtual-web
-```
-
-Adicione `--save` para já salvar o resumo estruturado no Obsidian (`kratos-knowledge/Appis/<repo>.md` ou `Projects/<repo>.md`):
-
-```bash
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack "sua tarefa" --repo /caminho/do/repo --save
-```
-
-### Observabilidade e testes
-
-```bash
-# Modo Spec-Driven (gera spec.md, plan.md e tasks.md no Obsidian sem sujar o repo)
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack "sua tarefa" --repo /caminho/do/repo --spec minha-feature --harness codex
-
-# Inicializar multi-agentes e SessionStart hook do Codex em um repo (5 papéis: explorer, reviewer, docs-researcher, coder, tester)
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack --init-codex --repo /caminho/do/repo
-
-# Dica para repositórios da empresa/equipe: ignorar .codex/ apenas localmente sem sujar o .gitignore nem commits
-echo ".codex/" >> /caminho/do/repo/.git/info/exclude
-
-# Reindexar grafo de conhecimento, MOCs e cores do Obsidian
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack --reindex-obsidian
-
-# Diagnóstico de falhas em logs/ops.jsonl (com análise por IA free)
-uv run --directory /home/guilherme/Documentos/mcp kratos-pack --diagnose
-
-# Rodar suíte de testes (27 testes)
-cd /home/guilherme/Documentos/mcp && uv run pytest -v
-```
-
----
-
-## 6. Diagrama da Arquitetura (`Archify`)
-
-Para abrir o diagrama interativo direto no Google Chrome (evitando que `xdg-open` abra no editor/Codex):
-
-```bash
-google-chrome /home/guilherme/Documentos/mcp/archify-out/kratos-mcp-architecture.html &
-```
-
-Para re-renderizar após editar `archify-out/kratos-mcp.architecture.json`:
-
-```bash
-node /home/guilherme/Documentos/archify_mcp/archify/bin/archify.mjs render architecture /home/guilherme/Documentos/mcp/archify-out/kratos-mcp.architecture.json /home/guilherme/Documentos/mcp/archify-out/kratos-mcp-architecture.html --quality showcase
-```
-
----
-
-## 7. Referências, Repositórios e Base Teórica
-
-### Repositórios e ferramentas integradas
-
-| Origem | Papel no `kratos-mcp` |
-| :--- | :--- |
-| **`graphifyy` (`APPIS/*/graphify-out`)** | Consultas de grafo de conhecimento com `--budget` rígido e fallback BFS local, evitando carregar arquivos `graph.json` de vários MB no contexto. |
-| **`free-llm-api-resources`** | Base de limites reais (TPM/RPM/RPD) e alertas de privacidade/treinamento usados para configurar o `QuotaGovernor` (margem de 80%, headers HTTP e rotação por folga). |
-| **Obsidian (`kratos-knowledge`)** | Memória persistente de longo prazo, descentralização automática por tópico, sinônimos PT↔EN, MOCs (`_Index.md`), cores automáticas no `graph.json` e `Troubleshooting/`. |
-| **`ECC` (`everything-claude-code`)** | Inspiração para `verification_loop`, `review_git_diff`, modos de contexto (`mode_dev`/`mode_review`/`mode_research`), papéis multi-agente `.codex/agents/*.toml` e hook `SessionStart`. |
-| **`sophiacode-go`** | Inspiração para o núcleo local de 0 tokens: `repo_map` com PageRank, `detect_hotspots` (Legacy-Shielding), `record_lesson` e auditoria `harness_budget`. |
-| **`archify_mcp` (Archify v3.4.0)** | Validação de layout e geração do diagrama arquitetural interativo offline (`archify-out/kratos-mcp-architecture.html`). |
-
-### Livros, capítulos e conceitos aplicados
-
-#### 1. *Prompt Engineering for Generative AI* (James Phoenix & Mike Taylor)
-
-- **Cap. 1 (*The Five Principles of Prompting*):** *Divide Labor*, *Meta-Prompting*, *Specify Format* e métricas de *Cost / Latency / Calls / Hallucinations* → `normalize_task`, `pack_prompt`, `_validate_referenced_files` e telemetria em `logs/ops.jsonl`.
-- **Cap. 3 (*Standard Practices for Text Generation with ChatGPT*):** formato enxuto tipo YAML (menos tokens que JSON) e *chunking* controlado → MCP Resources em formato YAML-like compacto e truncamento por linha/caractere.
-- **Cap. 4 (*Advanced Techniques with LangChain*):** `LengthBasedExampleSelector` → orçamento adaptativo multi-repo no `kratos-pack`.
-- **Cap. 5 (*Vector Databases with FAISS and Pinecone*):** *Ensemble Retriever*, *Parent Document Retriever* e *Time-Weighted Retriever* → `_dedup_and_rank_files`, `code_read_slice(..., expand_block=True)` e ordenação por `mtime` no `obsidian_search`.
-- **Cap. 6 (*Autonomous Agents with Memory and Tools*):** *Parallel Tool Calling* → execução paralela com `ThreadPoolExecutor` no `kratos-pack`.
-
-#### 2. *AI Engineering: Building Applications with Foundation Models* (Chip Huyen)
-
-- **Cap. 5 (*Prompt Engineering*):** efeito *Lost in the Middle* (NIAH) e *Defensive Prompt Engineering* → `Structured Task` no início, delimitadores `<findings>` no meio, instruções no final e filtro `sanitize_prompt_injection`.
-- **Cap. 6 (*RAG and Agents*):** *Contextual Retrieval*, *Reranking* e *Agent Failure Modes / Efficiency* → metadados contextuais no `obsidian_upsert_note`, ranqueamento no `kratos-pack` e contagem de chamadas no `ops_diagnose`.
-- **Cap. 8 (*Dataset Engineering*):** *Deduplicate Data* → deduplicação de matches em `_dedup_and_rank_files`.
-- **Cap. 9 (*Inference Optimization*):** *Prompt Caching* e redução de latência (TTFT) → `ResponseCache` local por SHA-256 (`llm_cache.json`).
-- **Cap. 10 (*AI Engineering Architecture and User Feedback*):** *Input/Output Guardrails*, *Model Router & Gateway* e *Implicit Feedback / Degenerate Loops* → `privacy.py` (DLP, bloqueio de comandos no `run_check`, fronteira de diretório), barreira `FREE_AI vs CODEX` e detector `friction_loops`.
-
-#### 3. *AI Agents with MCP (First Early Release)* (Kyle Stratis)
-
-- **Cap. 1 (*Agentic AI and MCP*):** resolução do problema $M \times N \to M + N$ → 1 servidor único (`kratos_hub`) para Codex, Claude Code, Claude Desktop e OpenCode.
-- **Cap. 2 (*Hosting Clients*):** uso completo das primitivas **Tools**, **Resources** (`kratos://quota`, `kratos://ops/summary`, `kratos://obsidian/{project}`, `kratos://graph/{project}`), **Prompts** (`analyze_before_edit`, `review_diff`), **Paginating Results** (`offset` em `code_search`), **Roots** (validação de diretório) e **Security / HITL**.
-
-#### 4. *Building Applications with AI Agents (Fifth Early Release)* (Michael Albada)
-
-- **Caps. 2 e 5 (*Design & Orchestration*):** equilíbrio custo vs. valor, paralelismo e adaptação de plano.
-- **Cap. 6 (*Knowledge and Memory*):** memória híbrida (*keyword + working memory*), *Graph RAG* e *Note Taking* → integração `Obsidian + Graphify + normalize_task`.
-- **Cap. 7 (*Learning in Agentic Systems*):** *Non-Parametric Exemplar Learning* e *Reflexion* → `[Obsidian / Past Exemplars]` no `kratos-pack` e `Fix hint` (reflexão de falha) no `run_check`.
+- [Model Context Protocol](https://modelcontextprotocol.io/) defines the tool, resource, and prompt model used here.
+- [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) informs text match ranking; PageRank informs the repository map.
+- *Prompt Engineering for Generative AI* by James Phoenix and Mike Taylor informs short, structured prompts.
+- *AI Engineering: Building Applications with Foundation Models* by Chip Huyen informs retrieval quality, provider fallback, p95 latency, and evaluation. Here those ideas appear as BM25 reranking, degraded provider cooldown, and `ops_diagnose` p95 reporting.
+- *AI Agents with MCP* by Kyle Stratis informs the MCP integration pattern.
+- *Building Applications with AI Agents* by Michael Albada informs bounded agent workflows and review steps.
+- The sectioned prompt budget in `assemble_sectioned_prompt` keeps task instructions visible while limiting background text.
