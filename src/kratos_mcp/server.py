@@ -11,6 +11,7 @@ from kratos_mcp.cli import pack_prompt
 from kratos_mcp.core.codex_usage import read_codex_usage
 from kratos_mcp.core.quota import QuotaGovernor
 from kratos_mcp.core.telemetry import OpTimer, log_op, summarize_ops_stats
+from kratos_mcp.tools.audit import audit_dates, audit_logs
 from kratos_mcp.tools.code import (
     code_outline,
     code_read_slice,
@@ -68,6 +69,8 @@ def _register_tool(fn):
 
 
 for _tool_fn in (
+    audit_logs,
+    audit_dates,
     repo_overview,
     repo_map,
     detect_hotspots,
