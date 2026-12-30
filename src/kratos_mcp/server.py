@@ -20,6 +20,7 @@ from kratos_mcp.tools.code import (
     repo_map,
     repo_overview,
 )
+from kratos_mcp.tools.compliance import host_security_check, iso27001_verify
 from kratos_mcp.tools.graph import graph_query, graph_summary
 from kratos_mcp.tools.issues import kratos_issue
 from kratos_mcp.tools.obsidian import (
@@ -98,6 +99,8 @@ for _tool_fn in (
     harness_budget,
     railway_prod_logs,
     kratos_issue,
+    iso27001_verify,
+    host_security_check,
 ):
     _register_tool(_tool_fn)
 
