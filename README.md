@@ -2,7 +2,7 @@
 
 # Kratos MCP
 
-**v0.3.0 · 26 tools · 4 resources · 6 prompts**
+**v0.3.1 · 28 Tools · 4 Resources · 6 Prompts**
 
 Kratos MCP helps coding assistants find the right context before they edit. It combines local code search, repository maps, an Obsidian knowledge base, safe checks, and optional free AI providers. `kratos-mcp` is the MCP server; `kratos-pack` is the command line tool for preparing a task before a chat.
 
@@ -90,6 +90,15 @@ flowchart TD
 | --- | --- |
 | `ops_diagnose` | Summarizes `ops.jsonl`, errors, and p95 latency. |
 | `harness_budget` | Checks always-on instruction size and context cost. |
+
+### Security & Compliance (2)
+
+| Tool | What it does |
+| --- | --- |
+| `iso27001_verify` | Checks a repository or diff against stack-agnostic ISO 27001 Annex A controls. Findings are guidance, not certification. |
+| `host_security_check` | Runs read-only local Blue Team checks for host and network signals. |
+
+For a security review, call `iso27001_verify(repo_path="/path/to/repo", scope="diff")` to check changed files, or use `scope="repo"` for the whole repository. Call `host_security_check()` to inspect local firewall status, listening ports, network neighbors, DNS, Wi-Fi security, sessions, and recent authentication failures.
 
 ## Resources and prompts
 
@@ -213,7 +222,7 @@ Use `--repo` more than once for a task that spans repositories. `--spec` writes 
 4. Make the change and run the checks that fit it.
 5. Review the diff, inspect `ops_diagnose` if a tool failed, and save a useful lesson.
 
-The project reports **73 passing tests** for v0.3.0. Run checks only when they fit your change.
+The project reports **87 passing tests** for v0.3.1. Run checks only when they fit your change.
 
 ## Archify diagrams
 
@@ -241,6 +250,11 @@ Every design choice in `kratos-mcp` is grounded in engineering literature and ca
 - ***LLM Engineer's Handbook*** (Paul Iusztin & Maxime Labonne), ***Building LLMs for Production*** (Louis-François Bouchard), and ***Hands-On Large Language Models*** (Jay Alammar & Maarten Grootendorst) — Retrieval reranking via zero-dependency Okapi BM25 (`ranking.py` in `obsidian_search` and `code_search`), response caching (`ResponseCache`), and structured error handling.
 - ***Building Event-Driven Microservices*** (Adam Bellemare) — Append-only event telemetry (`ops.jsonl`) and decoupled audit logging.
 - ***Engenharia de Software: Uma Abordagem Profissional*** (Roger S. Pressman) — Spec-driven workflow (`kratos-pack --spec`), automated verification gates (`verification_loop`), diff review (`review_git_diff`), and standardized issue templates (`kratos_issue`).
+
+### Security Books
+
+- ***ISO 27001 Foundation*** (Erik Rorstorm, Chapters 1–6 & Annex A) — Stack-agnostic Annex A checks in `iso27001_verify`.
+- ***Pentest em Redes Sem Fio*** and ***Técnicas de Invasão*** — Defensive, read-only Blue Team host and network checks in `host_security_check`.
 
 ### Additional Knowledge Base Books (Cataloged in Obsidian `Books/`)
 - *Build a Large Language Model (From Scratch)* (Sebastian Raschka)

@@ -54,7 +54,7 @@
       "id": "guardrails",
       "type": "security",
       "label": "Privacy & Guardrails",
-      "sublabel": "DLP · cmd · root · anti-inj",
+      "sublabel": "DLP · ISO 27001 · host_sec",
       "pos": [
         445,
         40
@@ -68,7 +68,7 @@
       "id": "mcp",
       "type": "backend",
       "label": "kratos-mcp",
-      "sublabel": "26 Tools · 4 Resources · 6 Prompts",
+      "sublabel": "28 Tools · 4 Resources · 6 Prompts",
       "pos": [
         445,
         195
@@ -340,8 +340,9 @@
       "title": "Guardrails & Observability",
       "items": [
         "DLP, command and path checks, and prompt-injection filtering",
+        "iso27001_verify: stack-agnostic Annex A checks; host_security_check: read-only local Blue Team host/network checks",
         "ops_diagnose reports p95 latency from ops.jsonl and Codex usage",
-        "73 passing tests in v0.3.0"
+        "87 passing tests in v0.3.1"
       ]
     }
   ]
