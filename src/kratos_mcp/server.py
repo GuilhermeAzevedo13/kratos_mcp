@@ -21,6 +21,7 @@ from kratos_mcp.tools.code import (
     repo_overview,
 )
 from kratos_mcp.tools.graph import graph_query, graph_summary
+from kratos_mcp.tools.issues import kratos_issue
 from kratos_mcp.tools.obsidian import (
     obsidian_read_section,
     obsidian_reindex_graph,
@@ -94,6 +95,7 @@ for _tool_fn in (
     ops_diagnose,
     harness_budget,
     railway_prod_logs,
+    kratos_issue,
 ):
     _register_tool(_tool_fn)
 
