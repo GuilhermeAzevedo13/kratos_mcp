@@ -9,7 +9,7 @@ from pathlib import Path
 
 from kratos_mcp.config import OBSIDIAN_VAULT, resolve_repo_root
 from kratos_mcp.core.budget import truncate_line, truncate_text
-from kratos_mcp.core.privacy import is_sensitive_path
+from kratos_mcp.core.privacy import is_sensitive_path, redact_text
 from kratos_mcp.core.telemetry import OpTimer, log_op
 
 
@@ -868,6 +868,76 @@ def obsidian_reindex_graph(
         f"compacted {compacted_total} long notes | updated {mocs_updated} MOCs | orphans: {orphans}."
     )
     log_op(repo="obsidian", tool="obsidian_reindex_graph", status="ok", duration_ms=timer.elapsed_ms(), returned_chars=len(msg))
+    return msg
+
+
+def obsidian_capture_idea(
+    title: str,
+    summary: str,
+    problem_or_opportunity: str | None = None,
+    next_steps: list[str] | None = None,
+    raw_transcript: str | None = None,
+    project: str | None = None,
+    origin: str = "voice",
+    status: str = "seed",
+    tags: list[str] | None = None,
+    reindex_graph: bool = True,
+) -> str:
+    """Capture a redacted idea and connect it to the vault graph."""
+    timer = OpTimer()
+    if not title or not title.strip() or not summary or not summary.strip():
+        raise ValueError("title and summary must be non-empty")
+    if origin not in {"voice", "text"}:
+        raise ValueError("origin must be voice or text")
+    if status not in {"seed", "validated", "in-progress", "archived"}:
+        raise ValueError("invalid idea status")
+
+    clean_title = redact_text(title.strip())[0]
+    clean_summary = redact_text(summary.strip())[0]
+    clean_problem = redact_text(problem_or_opportunity.strip())[0] if problem_or_opportunity else None
+    clean_steps = [redact_text(step.strip())[0] for step in (next_steps or []) if step.strip()]
+    clean_transcript = redact_text(raw_transcript.strip())[0] if raw_transcript else None
+    clean_project = redact_text(project.strip())[0] if project and project.strip() else None
+    today = datetime.now().strftime("%Y-%m-%d")
+    rel_path = f"Ideas/{today}-{_slugify_topic(clean_title)}.md"
+    target = _safe_vault_path(rel_path)
+    moc = _safe_vault_path("Ideas/_MOC_Ideas.md")
+    if target is None or moc is None or is_sensitive_path(target) or is_sensitive_path(moc):
+        log_op(repo="obsidian", tool="obsidian_capture_idea", status="error", duration_ms=timer.elapsed_ms(), error="invalid or sensitive path")
+        return "[BLOCKED: invalid note path]"
+
+    idea_tags = ["idea", f"origin/{origin}"]
+    if clean_project:
+        idea_tags.append("project")
+    for tag in tags or []:
+        normalized = "/".join(_slugify_topic(part) for part in tag.split("/") if part.strip())
+        if normalized and normalized != "topic":
+            idea_tags.append(normalized)
+    idea_tags = list(dict.fromkeys(idea_tags))
+    fm = ["---", "type: idea", f"status: {status}", f"origin: {origin}"]
+    if clean_project:
+        fm.append(f"project: {json.dumps(clean_project, ensure_ascii=False)}")
+    fm.extend([f"created_at: {today}", "tags:", *(f"  - {tag}" for tag in idea_tags), "---"])
+    sections = ["\n".join(fm), f"# {clean_title}", f"## Ideia Central\n\n{clean_summary}"]
+    if clean_problem:
+        sections.append(f"## Problema / Oportunidade\n\n{clean_problem}")
+    if clean_steps:
+        sections.append("## Próximos Passos\n\n" + "\n".join(f"- [ ] {step}" for step in clean_steps))
+    if clean_transcript:
+        sections.append(f"## Transcrição Original\n\n{clean_transcript}")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n\n".join(sections) + "\n", encoding="utf-8")
+    seed_text = " ".join([clean_title, clean_summary, clean_problem or "", clean_project or ""])
+    linked = obsidian_link_graph(target, seed_text)
+    entry = f"- [[{target.relative_to(OBSIDIAN_VAULT.resolve()).with_suffix('').as_posix()}|{clean_title}]] ({status}, {origin})"
+    existing = moc.read_text(encoding="utf-8") if moc.is_file() else "# Ideias\n"
+    if entry not in existing:
+        moc.write_text(existing.rstrip() + "\n\n" + entry + "\n", encoding="utf-8")
+    if reindex_graph:
+        obsidian_reindex_graph()
+    msg = f"Captured {rel_path} (linked {len(linked)} related notes)."
+    log_op(repo="obsidian", tool="obsidian_capture_idea", status="ok", duration_ms=timer.elapsed_ms(), returned_chars=len(msg))
     return msg
 
 

@@ -23,9 +23,11 @@ from kratos_mcp.tools.code import (
 from kratos_mcp.tools.graph import graph_query, graph_summary
 from kratos_mcp.tools.issues import kratos_issue
 from kratos_mcp.tools.obsidian import (
+    obsidian_capture_idea,
     obsidian_read_section,
     obsidian_reindex_graph,
     obsidian_search,
+    obsidian_capture_idea,
     obsidian_upsert_note,
     record_lesson,
 )
