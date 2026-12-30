@@ -10,6 +10,7 @@ from pathlib import Path
 from kratos_mcp.config import OBSIDIAN_VAULT, resolve_repo_root
 from kratos_mcp.core.budget import truncate_line, truncate_text
 from kratos_mcp.core.privacy import is_sensitive_path, redact_text
+from kratos_mcp.core.ranking import bm25_rank
 from kratos_mcp.core.telemetry import OpTimer, log_op
 
 
@@ -45,7 +46,7 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
     except re.error:
         pattern = re.compile(re.escape(query), re.IGNORECASE)
 
-    results: list[str] = []
+    candidates: list[dict] = []
     max_results = max(1, min(max_results, 30))
 
     md_files = sorted(
@@ -56,25 +57,31 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
 
     for md in md_files:
         rel = md.relative_to(vault)
-        if pattern.search(str(rel)):
-            results.append(f"{rel}: [title match]")
+        path_match = bool(pattern.search(str(rel)))
         try:
             text = md.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for idx, line in enumerate(text.splitlines(), start=1):
+        lines = text.splitlines()
+        headings = " ".join(line for line in lines if line.lstrip().startswith("#"))
+        frontmatter = ""
+        if lines and lines[0].strip() == "---":
+            end = next((idx for idx, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+            if end:
+                frontmatter = " ".join(lines[1:end])
+        boost_text = f"{rel} {headings} {frontmatter}"
+        if path_match:
+            candidates.append({"display": f"{rel}: [title match]", "text": str(rel), "boost_text": boost_text})
+        for idx, line in enumerate(lines, start=1):
             if pattern.search(line):
-                results.append(truncate_line(f"{rel}:{idx}: {line.strip()}", 160))
-                if len(results) >= max_results:
-                    break
-        if len(results) >= max_results:
-            break
+                candidates.append({"display": truncate_line(f"{rel}:{idx}: {line.strip()}", 160), "text": line, "boost_text": boost_text})
 
-    if not results:
+    if not candidates:
         msg = f"No Obsidian notes matching '{query}'."
         log_op(repo="obsidian", tool="obsidian_search", status="empty", duration_ms=timer.elapsed_ms(), returned_chars=len(msg))
         return msg
 
+    results = [item["display"] for item in bm25_rank(query, candidates)[:max_results]]
     out, truncated = truncate_text("\n".join(results), max_chars=4000)
     log_op(repo="obsidian", tool="obsidian_search", status="truncated" if truncated else "ok", duration_ms=timer.elapsed_ms(), returned_chars=len(out))
     return out

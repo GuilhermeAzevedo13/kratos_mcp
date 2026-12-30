@@ -185,6 +185,22 @@ def _collect_repo_context(
     return trimmed
 
 
+def assemble_sectioned_prompt(sections: list[tuple[str, str, int]], max_chars: int) -> str:
+    """Fill a character budget by priority, then present sections in input order."""
+    remaining = max(0, max_chars)
+    selected: dict[int, str] = {}
+    for index, (label, body, _) in sorted(enumerate(sections), key=lambda item: item[1][2]):
+        header = f"[{label}]\n" if label else ""
+        separator_len = 2 if selected else 0
+        room = remaining - separator_len - len(header)
+        if room <= 0:
+            continue
+        section = header + body[:room]
+        selected[index] = section
+        remaining -= separator_len + len(section)
+    return "\n\n".join(selected[index] for index in sorted(selected))
+
+
 def pack_prompt(
     task: str,
     repo_path: str | list[str] | None = None,
@@ -255,22 +271,25 @@ def pack_prompt(
         if packed and not _looks_like_tool_call(packed):
             provider = f"{norm_provider}->{pack_provider}" if norm_provider != "local" else pack_provider
             verified_packed, _ = _validate_referenced_files(packed, roots)
-            out = f"<!-- route={route} ({reason}) | packed via {provider} -->\n{verified_packed}"
+            out = assemble_sectioned_prompt([
+                ("Route", f"{route} ({reason}) | packed via {provider}", 0),
+                ("Packed prompt", verified_packed, 1),
+            ], max_chars=18000)
         else:
             provider = f"{norm_provider}->local_fallback" if norm_provider != "local" else "local_fallback"
-            out = (
-                f"<!-- route={route} ({reason}) | {provider} -->\n"
-                f"{normalized_task}\n"
-                "Skip repo_overview/code_search; go straight to `code_read_slice` and `run_check`:\n\n"
-                f"{clean_context[:5000]}"
-            )
+            out = assemble_sectioned_prompt([
+                ("Route", f"{route} ({reason}) | {provider}", 0),
+                ("Task", normalized_task, 1),
+                ("Next steps", "Skip repo_overview/code_search; go straight to `code_read_slice` and `run_check`.", 2),
+                ("Context", clean_context, 3),
+            ], max_chars=6000)
     else:
-        out = (
-            f"<!-- route={route} ({reason}) -->\n"
-            f"Task: {task}\n"
-            "Skip repo_overview/code_search; go straight to `code_read_slice` and `run_check`:\n\n"
-            f"{clean_context[:5000]}"
-        )
+        out = assemble_sectioned_prompt([
+            ("Route", f"{route} ({reason})", 0),
+            ("Task", task, 1),
+            ("Next steps", "Skip repo_overview/code_search; go straight to `code_read_slice` and `run_check`.", 2),
+            ("Context", clean_context, 3),
+        ], max_chars=6000)
 
     if save_to_obsidian:
         primary = roots[0]

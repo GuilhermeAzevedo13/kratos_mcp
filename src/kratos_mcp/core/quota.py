@@ -350,6 +350,16 @@ class QuotaGovernor:
         entry["cooldown_until"] = time.time() + cooldown_sec
         self._save(data)
 
+    def mark_degraded(self, provider_name: str, cooldown_sec: int = 180) -> None:
+        data = self._load()
+        entry = data.setdefault("providers", {}).setdefault(
+            provider_name,
+            {"day_reqs": 0, "day_tokens": 0, "minute_events": [], "cooldown_until": 0.0},
+        )
+        entry["cooldown_until"] = max(entry.get("cooldown_until", 0.0), time.time() + cooldown_sec)
+        entry["degraded_hits"] = entry.get("degraded_hits", 0) + 1
+        self._save(data)
+
     def get_status(self) -> dict:
         data = self._load()
         now = time.time()

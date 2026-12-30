@@ -79,12 +79,24 @@ def summarize_ops_stats(limit: int = 200, log_path: Path | None = None) -> dict:
     """Compute compact summary stats and implicit friction loops over recent operations."""
     events = read_recent_ops(limit=limit, only_issues=False, log_path=log_path)
     if not events:
-        return {"total_ops": 0, "ok": 0, "issues": 0, "tokens_saved_est": 0, "by_tool": {}, "friction_loops": []}
+        return {"total_ops": 0, "ok": 0, "issues": 0, "tokens_saved_est": 0, "by_tool": {}, "by_provider": {}, "fallback_count": 0, "fallback_rate_pct": 0.0, "friction_loops": []}
     ok = sum(1 for e in events if e.get("status") == "ok")
     tokens_saved = sum(int(e.get("tokens_saved_est", 0)) for e in events)
     by_tool: dict[str, dict[str, int]] = {}
+    by_provider: dict[str, dict] = {}
     issue_pairs: dict[str, int] = {}
+    fallback_count = 0
     for e in events:
+        provider = e.get("provider") or ""
+        if provider:
+            provider_bucket = by_provider.setdefault(provider, {"calls": 0, "errors": 0, "durations": []})
+            provider_bucket["calls"] += 1
+            if e.get("status") != "ok":
+                provider_bucket["errors"] += 1
+            if isinstance(e.get("duration_ms"), (int, float)):
+                provider_bucket["durations"].append(e["duration_ms"])
+            if "local_fallback" in provider:
+                fallback_count += 1
         t = e.get("tool", "unknown")
         bucket = by_tool.setdefault(t, {"calls": 0, "errors": 0, "tokens_saved_est": 0})
         bucket["calls"] += 1
@@ -93,6 +105,9 @@ def summarize_ops_stats(limit: int = 200, log_path: Path | None = None) -> dict:
             pair_key = f"{e.get('repo', 'unknown')}:{t}"
             issue_pairs[pair_key] = issue_pairs.get(pair_key, 0) + 1
         bucket["tokens_saved_est"] += int(e.get("tokens_saved_est", 0))
+    for bucket in by_provider.values():
+        durations = sorted(bucket.pop("durations"))
+        bucket["p95_ms"] = durations[max(0, (95 * len(durations) + 99) // 100 - 1)] if durations else 0
     friction_loops = [
         {"target": k, "count": v}
         for k, v in sorted(issue_pairs.items(), key=lambda kv: kv[1], reverse=True)
@@ -104,6 +119,9 @@ def summarize_ops_stats(limit: int = 200, log_path: Path | None = None) -> dict:
         "issues": len(events) - ok,
         "tokens_saved_est": tokens_saved,
         "by_tool": by_tool,
+        "by_provider": by_provider,
+        "fallback_count": fallback_count,
+        "fallback_rate_pct": round(100 * fallback_count / len(events), 1),
         "friction_loops": friction_loops,
     }
 

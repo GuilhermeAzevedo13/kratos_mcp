@@ -139,6 +139,8 @@ def call_free_llm(
         call_timer = OpTimer()
         try:
             text, resp_headers = _call_provider(spec, prompt, sys_msg, task_type=task_type)
+            if not text or not text.strip():
+                raise ValueError("empty model content")
             gov.update_from_headers(spec.name, resp_headers)
             gov.record_usage(spec.name, est_tokens + estimate_tokens(text))
             return text, spec.name
@@ -147,8 +149,11 @@ def call_free_llm(
             code = exc.response.status_code
             last_err = f"{spec.name}:http_{code}"
             log_op(repo="free_llm", tool="call_free_llm", status="error", duration_ms=call_timer.elapsed_ms(), provider=spec.name, error=f"http_{code}")
-            if code in (429, 503):
+            if code == 429:
                 gov.mark_rate_limited(spec.name, cooldown_sec=65)
+                continue
+            if 500 <= code < 600:
+                gov.mark_degraded(spec.name, cooldown_sec=180)
                 continue
             if code in (400, 401, 402, 403, 404, 410):
                 gov.mark_rate_limited(spec.name, cooldown_sec=3600)
@@ -156,7 +161,10 @@ def call_free_llm(
             return None, last_err
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
             log_op(repo="free_llm", tool="call_free_llm", status="error", duration_ms=call_timer.elapsed_ms(), provider=spec.name, error=f"{type(exc).__name__}: {str(exc)[:120]}")
-            gov.mark_rate_limited(spec.name, cooldown_sec=600)
+            if isinstance(exc, httpx.TimeoutException) or (isinstance(exc, ValueError) and str(exc).startswith("empty ")):
+                gov.mark_degraded(spec.name, cooldown_sec=180)
+            else:
+                gov.mark_rate_limited(spec.name, cooldown_sec=600)
             continue
 
     return None, last_err

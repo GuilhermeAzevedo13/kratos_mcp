@@ -30,6 +30,11 @@ def ops_diagnose(limit_issues: int = 25, use_free_ai: bool = True) -> str:
         top_calls = sorted(stats["by_tool"].items(), key=lambda kv: kv[1]["calls"], reverse=True)[:5]
         calls_str = ", ".join(f"{name}={d['calls']}" for name, d in top_calls)
         lines.append(f"Top tool calls: {calls_str}")
+    latency = ", ".join(
+        f"{name}={data['p95_ms']}ms"
+        for name, data in sorted(stats.get("by_provider", {}).items(), key=lambda item: item[1]["calls"], reverse=True)[:5]
+    ) or "n/a"
+    lines.append(f"Provider latency (p95): {latency} | Fallback rate: {stats.get('fallback_rate_pct', 0):.1f}%")
     if stats.get("friction_loops"):
         loops_str = ", ".join(f"{f['target']}({f['count']}x)" for f in stats["friction_loops"])
         lines.append(f"Friction loops (3+ non-ok): {loops_str}")
