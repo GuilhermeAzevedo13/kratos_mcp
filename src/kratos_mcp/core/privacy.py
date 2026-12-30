@@ -82,6 +82,7 @@ _UNSAFE_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(curl|wget)\b[^|]*\|\s*(ba)?sh\b", re.IGNORECASE), "remote pipe to shell"),
     (re.compile(r"\b(printenv|cat\s+[^\n]*\.env)\b", re.IGNORECASE), "env/secret exfiltration"),
     (re.compile(r"\b(drop\s+table|truncate\s+table)\b", re.IGNORECASE), "destructive sql"),
+    (re.compile(r"\brailway\s+(?:up|deploy|redeploy|restart|down|delete|remove|variables|ssh|shell|run|login|logout|link|unlink|init|add|domain|volume)\b", re.IGNORECASE), "mutating or secret-exposing railway command"),
 )
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (

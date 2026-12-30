@@ -30,6 +30,7 @@ from kratos_mcp.tools.obsidian import (
 )
 from kratos_mcp.tools.offload import codex_exec, llm_summarize, review_git_diff, run_check, verification_loop
 from kratos_mcp.tools.ops import harness_budget, ops_diagnose
+from kratos_mcp.tools.railway import railway_prod_logs
 
 mcp = MCPServer(
     "kratos-hub",
@@ -92,6 +93,7 @@ for _tool_fn in (
     pack_task,
     ops_diagnose,
     harness_budget,
+    railway_prod_logs,
 ):
     _register_tool(_tool_fn)
 
