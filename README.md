@@ -221,10 +221,31 @@ The diagram source is `archify-out/kratos-mcp.architecture.json`. The rendered H
 
 ## References & Books Applied
 
-- [Model Context Protocol](https://modelcontextprotocol.io/) defines the tool, resource, and prompt model used here.
-- [BM25](https://en.wikipedia.org/wiki/Okapi_BM25) informs text match ranking; PageRank informs the repository map.
-- *Prompt Engineering for Generative AI* by James Phoenix and Mike Taylor informs short, structured prompts.
-- *AI Engineering: Building Applications with Foundation Models* by Chip Huyen informs retrieval quality, provider fallback, p95 latency, and evaluation. Here those ideas appear as BM25 reranking, degraded provider cooldown, and `ops_diagnose` p95 reporting.
-- *AI Agents with MCP* by Kyle Stratis informs the MCP integration pattern.
-- *Building Applications with AI Agents* by Michael Albada informs bounded agent workflows and review steps.
-- The sectioned prompt budget in `assemble_sectioned_prompt` keeps task instructions visible while limiting background text.
+Every design choice in `kratos-mcp` is grounded in engineering literature and cataloged in the Obsidian `Books/` vault:
+
+### Core Architecture, Agents & Prompt Engineering
+- ***AI Agents with MCP*** (Kyle Stratis) — *MCP Tools, Resources, Prompts, and stdio transport* (`server.py` tool/resource/prompt architecture).
+- ***Building Applications with AI Agents*** (Michael Albada):
+  - *Chapter 4 (Tool Use)* & *Chapter 5 (Orchestration)*: clean tool schemas and routing between local tools, Free LLMs, and `codex_exec`.
+  - *Chapter 6 (Knowledge and Memory)*: entity/relationship extraction, MOCs, and automatic graph linking in `obsidian_capture_idea` and `obsidian_upsert_note`.
+  - *Chapters 9–11 (Validation, Monitoring & Improvement Loops)*: `verification_loop`, `ops_diagnose`, and automatic cooldown for degraded providers (`QuotaGovernor.mark_degraded`).
+  - *Chapter 12 (Protecting Agentic Systems)*: DLP secret redaction (`redact_text`), path/command guardrails (`is_unsafe_command`), and prompt-injection filtering.
+- ***Designing Multi-Agent Systems*** (Victor Dibia) — Multi-agent role separation (`.codex/agents/`), post-task telemetry (`p95_ms`, fallback rate in `ops_diagnose`), and strict parameter validation.
+- ***Prompt Engineering for LLMs*** (John Berryman & Albert Ziegler):
+  - *Chapters 5–6 (Prompt Content & Assembling the Prompt)*: priority-based section budgeting (`assemble_sectioned_prompt` in `cli.py`).
+  - *Chapters 7 & 10 (Taming the Model & Evaluation)*: structured outputs, safe fallbacks, and regression testing.
+- ***Prompt Engineering for Generative AI*** (James Phoenix & Mike Taylor) — Compact prompt normalization and token-efficient task packing (`pack_task`).
+
+### Retrieval, LLMOps & Software Engineering
+- ***AI Engineering: Building Applications with Foundation Models*** (Chip Huyen) & ***Designing Machine Learning Systems*** (Chip Huyen, *Chapters 6–9*) — Latency monitoring (`p95`), provider headroom routing (`QuotaGovernor`), and production telemetry (`ops.jsonl`).
+- ***LLM Engineer's Handbook*** (Paul Iusztin & Maxime Labonne), ***Building LLMs for Production*** (Louis-François Bouchard), and ***Hands-On Large Language Models*** (Jay Alammar & Maarten Grootendorst) — Retrieval reranking via zero-dependency Okapi BM25 (`ranking.py` in `obsidian_search` and `code_search`), response caching (`ResponseCache`), and structured error handling.
+- ***Building Event-Driven Microservices*** (Adam Bellemare) — Append-only event telemetry (`ops.jsonl`) and decoupled audit logging.
+- ***Engenharia de Software: Uma Abordagem Profissional*** (Roger S. Pressman) — Spec-driven workflow (`kratos-pack --spec`), automated verification gates (`verification_loop`), diff review (`review_git_diff`), and standardized issue templates (`kratos_issue`).
+
+### Additional Knowledge Base Books (Cataloged in Obsidian `Books/`)
+- *Build a Large Language Model (From Scratch)* (Sebastian Raschka)
+- *Deep Learning* (Goodfellow, Bengio & Courville)
+- *Pattern Recognition and Machine Learning* (Christopher M. Bishop)
+- *Linear Algebra and Its Applications* (Gilbert Strang)
+- *Sistemas de Banco de Dados* (Elmasri & Navathe)
+- *Redis* (Tutorials Point) & *Hikvision ISAPI Core Protocol*
