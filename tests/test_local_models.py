@@ -7,7 +7,7 @@ import types
 
 from kratos_mcp.core.local_models import (
     DEFAULT_FUSION_WEIGHTS, LocalModelRegistry, load_fusion_weights,
-    record_distill_sample,
+    record_distill_sample, _normalize_labels,
 )
 from kratos_mcp.core.telemetry import log_op, summarize_ops_stats
 
@@ -100,6 +100,39 @@ def test_fake_onnx_sequence_embeddings_and_bio(tmp_path, monkeypatch):
     assert len(spans) == 1
     assert {k: spans[0][k] for k in ("label", "text", "start", "end")} == {"label": "ORG", "text": "Acme Ltd", "start": 0, "end": 8}
     assert spans[0]["score"] > 0.99
+
+
+def test_dict_manifest_labels_for_sequence_and_tokens(tmp_path):
+    assert _normalize_labels({1: "B-ORG", 0: "O"}) == ["O", "B-ORG"]
+    assert _normalize_labels(("O", "B-ORG")) == ["O", "B-ORG"]
+
+    encoding = types.SimpleNamespace(ids=[1], attention_mask=[1], offsets=[(0, 4)])
+    tokenizer = types.SimpleNamespace(encode=lambda text: encoding)
+
+    class Session:
+        output = None
+
+        def get_inputs(self):
+            return [types.SimpleNamespace(name="input_ids")]
+
+        def run(self, outputs, feed):
+            return [self.output]
+
+    session = Session()
+    registry = LocalModelRegistry(tmp_path)
+    registry._models["slot"] = ({"labels": {"1": "B-ORG", "0": "O"}}, session, tokenizer)
+
+    session.output = [[0.0, 8.0]]
+    label, confidence = registry.predict_sequence("slot", "Acme")
+    assert label == "B-ORG"
+    assert confidence > 0.99
+
+    session.output = [[[0.0, 8.0]]]
+    spans = registry.predict_tokens("slot", "Acme")
+    assert len(spans) == 1
+    assert {key: spans[0][key] for key in ("label", "text", "start", "end")} == {
+        "label": "ORG", "text": "Acme", "start": 0, "end": 4,
+    }
 
 
 def test_onnx_telemetry(tmp_path):

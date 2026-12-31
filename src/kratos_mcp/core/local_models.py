@@ -19,6 +19,17 @@ DEFAULT_FUSION_WEIGHTS = {
 }
 
 
+def _normalize_labels(labels: object) -> list[str] | None:
+    if isinstance(labels, dict):
+        if not all(isinstance(value, str) for value in labels.values()):
+            return None
+        key = (lambda item: int(item[0])) if all(str(k).isdigit() for k in labels) else (lambda item: str(item[0]))
+        return [value for _, value in sorted(labels.items(), key=key)]
+    if isinstance(labels, (list, tuple)) and all(isinstance(value, str) for value in labels):
+        return list(labels)
+    return None
+
+
 def load_fusion_weights(models_dir: Path | None = None) -> dict[str, float]:
     """Read known finite numeric overrides; ignore missing or malformed files."""
     weights = DEFAULT_FUSION_WEIGHTS.copy()
@@ -110,7 +121,8 @@ class LocalModelRegistry:
             labels = heads.get(head) if isinstance(heads, dict) else None
             if isinstance(labels, dict):
                 labels = labels.get("labels")
-        if not isinstance(labels, list) or not labels:
+        labels = _normalize_labels(labels)
+        if not labels:
             return None
         encoding = tokenizer.encode(text)
         output = self._as_list(session.run(None, self._feed(session, encoding))[0])
@@ -147,8 +159,8 @@ class LocalModelRegistry:
         if not model:
             return None
         manifest, session, tokenizer = model
-        labels = manifest.get("labels")
-        if not isinstance(labels, list):
+        labels = _normalize_labels(manifest.get("labels"))
+        if labels is None:
             return None
         encoding = tokenizer.encode(text)
         output = self._as_list(session.run(None, self._feed(session, encoding))[0])

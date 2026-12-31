@@ -220,7 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     after = benchmark.evaluate(quant_path, rows, args.task)
     labels = config.get("id2label", {})
     manifest = {"slot": args.slot, "base_model": str(args.checkpoint), "task": args.task,
-                "labels": {str(k): v for k, v in labels.items()} if isinstance(labels, dict) else [],
+                "labels": [v for _, v in sorted(labels.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else str(item[0]))] if isinstance(labels, dict) else [],
                 "max_length": args.max_length, "confidence_threshold": args.confidence_threshold,
                 "metrics": {"accuracy_or_f1": after["metric"], "latency_mean_ms": after["latency_mean_ms"],
                             "latency_p95_ms": after["latency_p95_ms"], "size_mb": after["size_mb"],
