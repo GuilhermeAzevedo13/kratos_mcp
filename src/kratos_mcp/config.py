@@ -98,8 +98,9 @@ def resolve_repo_root(repo_path: str | None = None) -> Path:
     except (OSError, subprocess.SubprocessError):
         pass
 
-    # Fallback: walk up looking for .git or graphify-out
+    # Fallback: walk up looking for a valid .git or graphify-out
     for candidate in (start, *start.parents):
-        if (candidate / ".git").exists() or (candidate / "graphify-out").exists():
+        git_marker = candidate / ".git"
+        if git_marker.is_file() or (git_marker / "HEAD").is_file() or (candidate / "graphify-out").exists():
             return candidate
     return start

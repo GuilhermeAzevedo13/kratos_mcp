@@ -25,6 +25,7 @@ from kratos_mcp.tools.documents import doc_extract_structured
 from kratos_mcp.tools.graph import graph_query, graph_summary
 from kratos_mcp.tools.guardrails import guardrail_check
 from kratos_mcp.tools.issues import kratos_issue
+from kratos_mcp.tools.linux_library import linux_cmd_library
 from kratos_mcp.tools.meetings import meeting_capture
 from kratos_mcp.tools.network_monitor import wifi_network_monitor
 from kratos_mcp.tools.obsidian import (
@@ -115,6 +116,7 @@ for _tool_fn in (
     study_edital_plan,
     study_log_session,
     study_daily_brief,
+    linux_cmd_library,
 ):
     _register_tool(_tool_fn)
 
