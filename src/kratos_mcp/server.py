@@ -26,6 +26,7 @@ from kratos_mcp.tools.graph import graph_query, graph_summary
 from kratos_mcp.tools.guardrails import guardrail_check
 from kratos_mcp.tools.issues import kratos_issue
 from kratos_mcp.tools.meetings import meeting_capture
+from kratos_mcp.tools.network_monitor import wifi_network_monitor
 from kratos_mcp.tools.obsidian import (
     obsidian_capture_idea,
     obsidian_read_section,
@@ -108,6 +109,7 @@ for _tool_fn in (
     host_security_check,
     guardrail_check,
     meeting_capture,
+    wifi_network_monitor,
     workflow_checkpoint,
     doc_extract_structured,
     study_edital_plan,
