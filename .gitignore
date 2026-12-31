@@ -8,3 +8,8 @@ state/
 dist/
 build/
 *.egg-info/
+models/*/*.onnx
+models/*/tokenizer.json
+mlops/datasets/
+mlops/checkpoints/
+mlops/.venv/

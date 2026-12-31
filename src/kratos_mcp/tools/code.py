@@ -13,7 +13,7 @@ from pathlib import Path
 from kratos_mcp.config import DEFAULT_IGNORE_DIRS, MAX_OUTPUT_CHARS, SLICE_MAX_LINES, resolve_repo_root
 from kratos_mcp.core.budget import estimate_tokens, truncate_line, truncate_text
 from kratos_mcp.core.privacy import is_sensitive_path
-from kratos_mcp.core.ranking import bm25_rank
+from kratos_mcp.core.ranking import bm25_rank, hybrid_rank
 from kratos_mcp.core.telemetry import OpTimer, log_op
 
 _OUTLINE_REGEX = re.compile(
@@ -144,7 +144,9 @@ def code_search(
         parsed = re.match(r"^(.*?):\d+:(.*)$", match)
         path, symbol_line = parsed.groups() if parsed else ("", match)
         candidates.append({"display": match, "text": symbol_line, "boost_text": f"{path} {symbol_line}"})
-    matches = [item["display"] for item in bm25_rank(query, candidates)]
+    if len(candidates) > 60:
+        candidates = bm25_rank(query, candidates)[:60]
+    matches = [item["display"] for item in hybrid_rank(query, candidates, cache_ns="code")]
     page = matches[offset : offset + max_results]
     has_more = len(matches) > offset + max_results
 

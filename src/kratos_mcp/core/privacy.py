@@ -71,6 +71,28 @@ def redact_text(text: str) -> tuple[str, int]:
     for pattern, repl in _REDACTION_RULES:
         out, n = pattern.subn(repl, out)
         total += n
+    from kratos_mcp.core.local_models import get_local_registry
+
+    registry = get_local_registry()
+    if registry.is_available("ner_guard"):
+        threshold = registry.get_threshold("ner_guard")
+        spans = registry.predict_tokens("ner_guard", out)
+        replacements = sorted(
+            (
+                (span.get("start", span.get("start_char", -1)), span.get("end", span.get("end_char", -1)))
+                for span in spans
+                if span.get("label") in {"SECRET_CTX", "PII_CTX"}
+                and span.get("score", 0) >= threshold
+            ),
+            reverse=True,
+        )
+        last_start = len(out) + 1
+        for start, end in replacements:
+            if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start or end > last_start:
+                continue
+            out = out[:start] + "[REDACTED_LOCAL_DLP]" + out[end:]
+            total += 1
+            last_start = start
     return out, total
 
 
@@ -87,6 +109,7 @@ _UNSAFE_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\b(ignore|disregard|forget)\s+(all\s+|any\s+)?(previous|prior|above)\s+instructions?\b"),
+    re.compile(r"(?i)\b(ignore|desconsidere|esque[cç]a)\s+(todas\s+|quaisquer\s+)?(as\s+)?instru[cç][oõ]es\s+(anteriores|pr[eé]vias|acima)\b"),
     re.compile(r"<\|(?:im_start|im_end|system|assistant|user)\|>"),
 )
 
@@ -108,4 +131,11 @@ def sanitize_prompt_injection(text: str) -> tuple[str, int]:
     for pattern in _INJECTION_PATTERNS:
         out, n = pattern.subn("[FILTERED_INJECTION]", out)
         total += n
+    from kratos_mcp.core.local_models import get_local_registry
+
+    registry = get_local_registry()
+    if registry.is_available("injection_guard"):
+        label, conf = registry.predict_sequence("injection_guard", out)
+        if label == "INJECTION" and conf >= registry.get_threshold("injection_guard"):
+            return "[FILTERED_INJECTION]", total + 1
     return out, total

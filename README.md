@@ -224,6 +224,12 @@ Use `--repo` more than once for a task that spans repositories. `--spec` writes 
 
 The project reports **87 passing tests** for v0.3.1. Run checks only when they fit your change.
 
+## Local ONNX Models & KaizenML (Optional, Zero-Ollama)
+
+Veja o [guia completo em PT-BR](docs/README.md), com `.env`, roteiro pós-download, ciclo KaizenML e cron job.
+
+Install optional local ONNX inference dependencies with `uv sync --extra local-ml`; the `kratos-mcp` runtime remains free of Ollama and PyTorch. If models have not been trained or exported yet, the runtime transparently falls back to its existing non-model path. See the [MLOps training guide](mlops/README.md) and [model artifact contract](models/README.md).
+
 ## Archify diagrams
 
 The diagram source is `archify-out/kratos-mcp.architecture.json`. The rendered HTML is `archify-out/kratos-mcp-architecture.html`. The README uses `assets/kratos-mcp-architecture.svg` for the export and `assets/architecture.jpg` for a second view. Export the SVG after updating the source JSON.

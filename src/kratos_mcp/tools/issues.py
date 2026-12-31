@@ -9,6 +9,7 @@ import subprocess
 
 from kratos_mcp.config import MAX_OUTPUT_CHARS
 from kratos_mcp.core.budget import truncate_text
+from kratos_mcp.core.local_models import get_local_registry
 from kratos_mcp.core.privacy import redact_text
 from kratos_mcp.core.telemetry import OpTimer, log_op
 
@@ -42,10 +43,30 @@ def kratos_issue(
     try:
         if not repo_hint:
             raise ValueError("repository must be a non-empty string")
-        if priority not in PRIORITY_LABELS:
+        if priority not in PRIORITY_LABELS and priority != "auto":
             raise ValueError("priority must be one of P0, P1, P2, P3")
-        if kind not in KIND_LABELS:
+        if kind not in KIND_LABELS and kind != "auto":
             raise ValueError("kind must be one of bug, incident, story, feature, refactor")
+        if priority == "auto":
+            reg = get_local_registry()
+            prediction = reg.predict_sequence("issue_priority", f"{title}\n{problem_description}") if reg.is_available("issue_priority") else None
+            if prediction and prediction[1] >= reg.get_threshold("issue_priority") and prediction[0] in PRIORITY_LABELS:
+                priority = prediction[0]
+            else:
+                text = f"{title}\n{problem_description}".lower()
+                priority = "P0" if re.search(r"crash|produção|producao|security|vazamento|outage|down", text) else (
+                    "P1" if re.search(r"erro|error|fail|bug|quebra|500", text) else "P2"
+                )
+        if kind == "auto":
+            reg = get_local_registry()
+            prediction = reg.predict_sequence("issue_kind", f"{title}\n{problem_description}") if reg.is_available("issue_kind") else None
+            if prediction and prediction[1] >= reg.get_threshold("issue_kind") and prediction[0] in KIND_LABELS:
+                kind = prediction[0]
+            else:
+                text = f"{title}\n{problem_description}".lower()
+                kind = "bug" if re.search(r"bug|erro|error|crash|fail|fix|corrige", text) else (
+                    "refactor" if re.search(r"refactor|refator|limpar|cleanup", text) else "feature"
+                )
         if parent_issue is not None and (isinstance(parent_issue, bool) or not isinstance(parent_issue, int) or parent_issue < 1):
             raise ValueError("parent_issue must be a positive integer")
 

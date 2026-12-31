@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -15,6 +16,7 @@ import httpx
 from kratos_mcp.config import LLM_TIMEOUT_SEC, MAX_OUTPUT_CHARS, PRIVACY_MODE, resolve_repo_root
 from kratos_mcp.core.budget import estimate_tokens, truncate_text
 from kratos_mcp.core.cache import ResponseCache
+from kratos_mcp.core.local_models import get_local_registry, record_distill_sample
 from kratos_mcp.core.privacy import (
     is_sensitive_path,
     is_unsafe_command,
@@ -232,12 +234,29 @@ def _map_reduce_free_llm(
 
 
 def _local_fallback_summary(text: str, max_chars: int = 2500) -> str:
-    lines = [ln for ln in text.splitlines() if ln.strip()]
-    head = "\n".join(lines[:25])
-    tail = "\n".join(lines[-15:]) if len(lines) > 40 else ""
-    combined = f"[Local fallback - no free LLM available/within quota]\n{head}"
-    if tail:
-        combined += f"\n...\n{tail}"
+    lines = [(i, ln) for i, ln in enumerate(text.splitlines()) if ln.strip()]
+    reg = get_local_registry()
+    scores: list[tuple[float, int]] = []
+    salient = re.compile(r"Traceback|Error:|Exception|FAIL|AssertionError|error TS\d+|[A-Za-z0-9_./-]+\.[A-Za-z]{1,6}:\d+:", re.I)
+    stack = re.compile(r'File ".*?", line \d+|^\s+at ')
+    for pos, (idx, line) in enumerate(lines):
+        score = 3.0 if salient.search(line) else 0.0
+        if stack.search(line):
+            score += 1.5
+        if pos < 120 and reg.is_available("log_salience"):
+            prediction = reg.predict_sequence("log_salience", line)
+            if prediction:
+                score += {"ERROR_CRITICAL": 4.0, "STACK_FRAME": 2.0, "NOISE": -1.0}.get(prediction[0], 0.0)
+        scores.append((score, idx))
+    selected = {idx for idx, _ in lines[:3]} | {idx for idx, _ in lines[-5:]}
+    ranked = sorted(scores, key=lambda item: (-item[0], item[1]))
+    top = [idx for score, idx in ranked if score > 0][:15]
+    selected.update(top)
+    error_indices = [idx for score, idx in ranked if score >= 3.0][:10]
+    for idx in error_indices:
+        selected.update(j for j, _ in lines if abs(j - idx) <= 1)
+    line_map = dict(lines)
+    combined = "[Local fallback - no free LLM available/within quota]\n" + "\n".join(line_map[i] for i in sorted(selected))
     out, _ = truncate_text(combined, max_chars=max_chars)
     return out
 
@@ -248,6 +267,7 @@ def llm_summarize(
     repo_path: str | None = None,
     allow_training: bool = False,
     task_type: str = "auto",
+    local_only: bool = False,
 ) -> str:
     """Sanitize and summarize a large file or text using free LLMs before returning to Codex."""
     timer = OpTimer()
@@ -259,7 +279,7 @@ def llm_summarize(
 
     is_file_input = candidate.is_file()
     if is_file_input:
-        if is_sensitive_path(candidate):
+        if is_sensitive_path(candidate) and not local_only:
             log_op(repo=root.name, tool="llm_summarize", status="error", duration_ms=timer.elapsed_ms(), error="blocked sensitive path")
             return "[BLOCKED: sensitive file cannot be sent to external LLMs]"
         raw_text = candidate.read_text(encoding="utf-8", errors="ignore")[:120_000]
@@ -280,6 +300,14 @@ def llm_summarize(
 
     # Cap total read at 90k chars (up to 5 chunks via Map-Reduce)
     bounded_text, was_cut = truncate_text(clean_text, max_chars=90_000)
+
+    if local_only:
+        summary = _local_fallback_summary(bounded_text, max_chars=4000)
+        provider = "local_onnx" if get_local_registry().is_available("log_salience") else "local_extractive"
+        out, _ = truncate_text(f"[provider={provider} redactions={redactions}]\n{summary}", max_chars=4000)
+        log_op(repo=root.name, tool="llm_summarize", status="ok", duration_ms=timer.elapsed_ms(),
+               provider=provider, raw_chars=len(raw_text), returned_chars=len(out), redactions=redactions)
+        return out
 
     cache = ResponseCache()
     cache_key = f"sum:{instruction}:{bounded_text}"
@@ -397,6 +425,8 @@ def run_check(
                 ),
             )
             if summary:
+                if exit_code != 0:
+                    record_distill_sample("log_salience", bounded_out[:4000], summary)
                 cache.set(cache_key, summary)
                 out = f"{'PASS' if exit_code == 0 else 'FAIL'} (exit={exit_code}, via={provider})\n{summary}"
             else:

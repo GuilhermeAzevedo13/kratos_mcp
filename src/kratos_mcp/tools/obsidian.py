@@ -10,7 +10,8 @@ from pathlib import Path
 from kratos_mcp.config import OBSIDIAN_VAULT, resolve_repo_root
 from kratos_mcp.core.budget import truncate_line, truncate_text
 from kratos_mcp.core.privacy import is_sensitive_path, redact_text
-from kratos_mcp.core.ranking import bm25_rank
+from kratos_mcp.core.local_models import get_local_registry
+from kratos_mcp.core.ranking import cosine_similarity, hybrid_rank
 from kratos_mcp.core.telemetry import OpTimer, log_op
 
 
@@ -47,6 +48,8 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
         pattern = re.compile(re.escape(query), re.IGNORECASE)
 
     candidates: list[dict] = []
+    note_candidates: list[dict] = []
+    semantic_available = get_local_registry().is_available("retriever")
     max_results = max(1, min(max_results, 30))
 
     md_files = sorted(
@@ -70,18 +73,26 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
             if end:
                 frontmatter = " ".join(lines[1:end])
         boost_text = f"{rel} {headings} {frontmatter}"
+        if semantic_available:
+            note_candidates.append({"display": f"{rel}: [semantic match]", "text": f"{rel}\n{headings}\n{text[:600]}", "boost_text": f"{rel} {headings}", "cache_key": f"{rel}:{md.stat().st_mtime_ns}"})
         if path_match:
-            candidates.append({"display": f"{rel}: [title match]", "text": str(rel), "boost_text": boost_text})
+            candidates.append({"display": f"{rel}: [title match]", "text": str(rel), "boost_text": boost_text, "cache_key": f"{rel}:{md.stat().st_mtime_ns}:title"})
         for idx, line in enumerate(lines, start=1):
             if pattern.search(line):
-                candidates.append({"display": truncate_line(f"{rel}:{idx}: {line.strip()}", 160), "text": line, "boost_text": boost_text})
+                candidates.append({"display": truncate_line(f"{rel}:{idx}: {line.strip()}", 160), "text": line, "boost_text": boost_text, "cache_key": f"{rel}:{md.stat().st_mtime_ns}:{idx}"})
 
     if not candidates:
+        if semantic_available:
+            matches = [item for item in hybrid_rank(query, note_candidates, cache_ns="obsidian_notes") if item.get("semantic_score", 0.0) >= 0.45]
+            if matches:
+                out, truncated = truncate_text("\n".join(item["display"] for item in matches[:max_results]), max_chars=4000)
+                log_op(repo="obsidian", tool="obsidian_search", status="truncated" if truncated else "ok", duration_ms=timer.elapsed_ms(), returned_chars=len(out))
+                return out
         msg = f"No Obsidian notes matching '{query}'."
         log_op(repo="obsidian", tool="obsidian_search", status="empty", duration_ms=timer.elapsed_ms(), returned_chars=len(msg))
         return msg
 
-    results = [item["display"] for item in bm25_rank(query, candidates)[:max_results]]
+    results = [item["display"] for item in hybrid_rank(query, candidates, cache_ns="obsidian")[:max_results]]
     out, truncated = truncate_text("\n".join(results), max_chars=4000)
     log_op(repo="obsidian", tool="obsidian_search", status="truncated" if truncated else "ok", duration_ms=timer.elapsed_ms(), returned_chars=len(out))
     return out
@@ -194,6 +205,9 @@ def find_related_notes(
 
     excl = exclude_path.resolve() if exclude_path else None
     scored: list[tuple[int, float, str, str]] = []
+    reg = get_local_registry()
+    semantic_available = reg.is_available("retriever")
+    query_vector = reg.encode_texts("retriever", [query_text[:1000]]) if semantic_available else None
 
     for md in vault.rglob("*.md"):
         if ".obsidian" in md.parts or is_sensitive_path(md):
@@ -214,6 +228,10 @@ def find_related_notes(
         body_tokens = _extract_note_tokens(text[:6000])
 
         score = (2 * len(query_tokens & header_tokens)) + len(query_tokens & body_tokens)
+        if query_vector:
+            candidate_vector = reg.encode_texts("retriever", [f"{header_text}\n{text[:600]}"])
+            if candidate_vector:
+                score += int(max(0.0, cosine_similarity(query_vector[0], candidate_vector[0])) * 6)
         if score < 2:
             continue
 

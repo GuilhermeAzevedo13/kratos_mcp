@@ -35,6 +35,8 @@ def ops_diagnose(limit_issues: int = 25, use_free_ai: bool = True) -> str:
         for name, data in sorted(stats.get("by_provider", {}).items(), key=lambda item: item[1]["calls"], reverse=True)[:5]
     ) or "n/a"
     lines.append(f"Provider latency (p95): {latency} | Fallback rate: {stats.get('fallback_rate_pct', 0):.1f}%")
+    if stats.get("local_onnx_calls", 0) or stats.get("low_confidence_drifts", 0):
+        lines.append(f"Local ONNX: {stats.get('local_onnx_calls', 0)} calls | Low confidence: {stats.get('low_confidence_drifts', 0)}")
     if stats.get("friction_loops"):
         loops_str = ", ".join(f"{f['target']}({f['count']}x)" for f in stats["friction_loops"])
         lines.append(f"Friction loops (3+ non-ok): {loops_str}")

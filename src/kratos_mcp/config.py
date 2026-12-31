@@ -42,10 +42,25 @@ def _load_dotenv() -> None:
             os.environ[key] = val
 
 
+def _safe_float(value: str, default: float) -> float:
+    try: return float(value)
+    except (TypeError, ValueError): return default
+
+
+def _safe_int(value: str, default: int) -> int:
+    try: return int(value)
+    except (TypeError, ValueError): return default
+
+
 _load_dotenv()
 
 LOG_DIR = Path(os.getenv("KRATOS_LOG_DIR", str(PROJECT_ROOT / "logs"))).expanduser()
 STATE_DIR = Path(os.getenv("KRATOS_STATE_DIR", str(PROJECT_ROOT / "state"))).expanduser()
+MODELS_DIR = Path(os.getenv("KRATOS_MODELS_DIR", str(PROJECT_ROOT / "models"))).expanduser()
+LOCAL_ML_ENABLED = os.getenv("KRATOS_LOCAL_ML", "1").strip().lower() not in {"0", "false", "no"}
+LOCAL_CONFIDENCE_THRESHOLD = max(0.1, min(0.99, _safe_float(os.getenv("KRATOS_LOCAL_CONFIDENCE_THRESHOLD", "0.78"), 0.78)))
+DISTILL_CAPTURE = os.getenv("KRATOS_DISTILL_CAPTURE", "1").strip().lower() in {"1", "true", "yes"}
+ONNX_THREADS = max(1, _safe_int(os.getenv("KRATOS_ONNX_THREADS", "2"), 2))
 
 OBSIDIAN_VAULT = Path(
     os.getenv("KRATOS_OBSIDIAN_VAULT", "/home/guilherme/Documentos/obsidian/kratos-knowledge")

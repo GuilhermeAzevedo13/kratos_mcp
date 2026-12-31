@@ -27,6 +27,7 @@ def log_op(
     returned_chars: int = 0,
     redactions: int = 0,
     error: str | None = None,
+    confidence: float | None = None,
     log_path: Path | None = None,
 ) -> None:
     """Append a single lightweight observability event to ops.jsonl."""
@@ -45,6 +46,8 @@ def log_op(
     }
     if error:
         event["error"] = error[:300]
+    if confidence is not None:
+        event["confidence"] = round(confidence, 4)
 
     path = _ops_log_path(log_path)
     with path.open("a", encoding="utf-8") as fh:
@@ -79,15 +82,20 @@ def summarize_ops_stats(limit: int = 200, log_path: Path | None = None) -> dict:
     """Compute compact summary stats and implicit friction loops over recent operations."""
     events = read_recent_ops(limit=limit, only_issues=False, log_path=log_path)
     if not events:
-        return {"total_ops": 0, "ok": 0, "issues": 0, "tokens_saved_est": 0, "by_tool": {}, "by_provider": {}, "fallback_count": 0, "fallback_rate_pct": 0.0, "friction_loops": []}
+        return {"total_ops": 0, "ok": 0, "issues": 0, "tokens_saved_est": 0, "by_tool": {}, "by_provider": {}, "fallback_count": 0, "fallback_rate_pct": 0.0, "local_onnx_calls": 0, "low_confidence_drifts": 0, "friction_loops": []}
     ok = sum(1 for e in events if e.get("status") == "ok")
     tokens_saved = sum(int(e.get("tokens_saved_est", 0)) for e in events)
     by_tool: dict[str, dict[str, int]] = {}
     by_provider: dict[str, dict] = {}
     issue_pairs: dict[str, int] = {}
     fallback_count = 0
+    local_onnx_calls = 0
+    low_confidence_drifts = 0
     for e in events:
         provider = e.get("provider") or ""
+        local_onnx_calls += provider == "local_onnx"
+        confidence = e.get("confidence")
+        low_confidence_drifts += isinstance(confidence, (int, float)) and confidence < 0.78
         if provider:
             provider_bucket = by_provider.setdefault(provider, {"calls": 0, "errors": 0, "durations": []})
             provider_bucket["calls"] += 1
@@ -121,6 +129,8 @@ def summarize_ops_stats(limit: int = 200, log_path: Path | None = None) -> dict:
         "by_tool": by_tool,
         "by_provider": by_provider,
         "fallback_count": fallback_count,
+        "local_onnx_calls": local_onnx_calls,
+        "low_confidence_drifts": low_confidence_drifts,
         "fallback_rate_pct": round(100 * fallback_count / len(events), 1),
         "friction_loops": friction_loops,
     }

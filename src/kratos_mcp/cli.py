@@ -16,6 +16,7 @@ from pathlib import Path
 from kratos_mcp.config import FREE_MAX_FILES, FREE_MAX_TOKENS, OBSIDIAN_VAULT, resolve_repo_root
 from kratos_mcp.core.budget import estimate_tokens, truncate_text
 from kratos_mcp.core.privacy import redact_text
+from kratos_mcp.core.local_models import get_local_registry, load_fusion_weights, record_distill_sample
 from kratos_mcp.core.telemetry import OpTimer, log_op
 from kratos_mcp.tools.code import code_outline, code_read_slice, code_search
 from kratos_mcp.tools.graph import graph_query
@@ -36,13 +37,33 @@ _STOPWORDS = frozenset({
 
 
 def _extract_keywords(task: str) -> list[str]:
-    words = re.findall(r"[A-Za-zÀ-ÿ0-9_]{3,}", task)
     seen: list[str] = []
+    registry = get_local_registry()
+    if registry.is_available("ner_guard"):
+        try:
+            spans = registry.predict_tokens("ner_guard", task)
+        except Exception:
+            spans = []
+        threshold = registry.get_threshold("ner_guard")
+        for span in spans:
+            value = span.get("text", "")
+            if (
+                span.get("label") in {"SYMBOL", "FILE_HINT", "ENDPOINT", "DOMAIN_TERM"}
+                and span.get("score", 0) >= threshold
+                and value
+                and value.lower() not in [s.lower() for s in seen]
+            ):
+                seen.append(value)
+                if len(seen) == 4:
+                    return seen
+    words = re.findall(r"[A-Za-zÀ-ÿ0-9_]{3,}", task)
     for w in words:
         lw = w.lower()
         if lw not in _STOPWORDS and lw not in [s.lower() for s in seen]:
             seen.append(w)
-    return seen[:4] or [task[:30]]
+            if len(seen) == 4:
+                break
+    return seen or [task[:30]]
 
 
 def normalize_task(task: str, use_free_ai: bool = True) -> tuple[str, list[str], str]:
@@ -63,6 +84,7 @@ def normalize_task(task: str, use_free_ai: bool = True) -> tuple[str, list[str],
     normalized, provider = call_free_llm(prompt, allow_training=False, task_type="fast", max_wall_sec=15.0)
     if not normalized:
         return clean_task, _extract_keywords(clean_task), "local"
+    record_distill_sample("router_norm", clean_task, normalized)
 
     kw_match = re.search(r"Keywords:\s*(.+)", normalized, re.IGNORECASE)
     if kw_match:
@@ -93,6 +115,21 @@ def classify_route(task: str, context_text: str) -> tuple[str, str, int, int]:
         return "CODEX", f"tokens {est_tokens} > {FREE_MAX_TOKENS}", est_tokens, file_count
     if file_count > FREE_MAX_FILES:
         return "CODEX", f"files {file_count} > {FREE_MAX_FILES}", est_tokens, file_count
+    registry = get_local_registry()
+    if registry.is_available("router"):
+        label, conf = registry.predict_sequence("router", f"{task}\nfiles={file_count} tokens={est_tokens}")
+        threshold = registry.get_threshold("router")
+        if label in {"CODEX", "FREE_AI"} and conf >= threshold:
+            return label, f"local_onnx conf={conf:.2f}", est_tokens, file_count
+        if conf < threshold:
+            log_op(
+                repo="router",
+                tool="classify_route",
+                status="ok",
+                duration_ms=0,
+                provider="local_onnx_drift",
+                confidence=conf,
+            )
     return "FREE_AI", f"tokens={est_tokens}<={FREE_MAX_TOKENS}, files={file_count}<={FREE_MAX_FILES}", est_tokens, file_count
 
 
@@ -139,12 +176,13 @@ def _dedup_and_rank_files(
                 file_scores[fp] = file_scores.get(fp, 0) + 1
 
     # Ensemble boost: files also mentioned in Graphify or Obsidian rank higher
+    weights = load_fusion_weights()
     for fp in list(file_scores.keys()):
         fname = Path(fp).name
         if fp in graph_hits or fname in graph_hits:
-            file_scores[fp] += 3
+            file_scores[fp] += int(round(weights["graph_boost"]))
         if fp in obs_hits or fname in obs_hits:
-            file_scores[fp] += 3
+            file_scores[fp] += int(round(weights["obsidian_boost"]))
 
     ranked = [fp for fp, _ in sorted(file_scores.items(), key=lambda kv: kv[1], reverse=True)][:limit]
     return ("\n".join(dedup_lines) if dedup_lines else "(no code matches)"), ranked

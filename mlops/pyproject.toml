@@ -1,0 +1,20 @@
+[project]
+name = "kratos-mlops"
+version = "0.1.0"
+description = "Dataset mining and model calibration tools for Kratos MCP"
+requires-python = ">=3.10"
+dependencies = [
+  "datasets",
+  "transformers",
+  "tokenizers",
+  "accelerate",
+  "setfit",
+  "sentence-transformers",
+  "optuna",
+  "scikit-learn",
+  "onnx",
+  "onnxruntime",
+  "optimum[onnxruntime]",
+]
+
+# Install torch separately with --index-url https://download.pytorch.org/whl/cpu
