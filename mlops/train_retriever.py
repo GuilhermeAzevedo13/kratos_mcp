@@ -30,12 +30,12 @@ def main():
         lr=t.suggest_float('learning_rate',1e-6,5e-5,log=True); warm=t.suggest_float('warmup_ratio',0,.2); bs=t.suggest_categorical('batch_size',[8,16,32])
         model=SentenceTransformer(a.model); model.max_seq_length=a.max_length
         loader=__import__('torch').utils.data.DataLoader(examples(train),shuffle=True,batch_size=bs)
-        model.fit(train_objectives=[(loader,losses.MultipleNegativesRankingLoss(model))],epochs=a.epochs,warmup_ratio=warm,optimizer_params={'lr':lr},show_progress_bar=False)
+        model.fit(train_objectives=[(loader,losses.MultipleNegativesRankingLoss(model))],epochs=a.epochs,warmup_steps=int(len(loader)*a.epochs*warm),optimizer_params={'lr':lr},show_progress_bar=False)
         value=score(model); t.set_user_attr('cosine_separation',value); return value
     study=optuna.create_study(direction='maximize',sampler=optuna.samplers.TPESampler(seed=a.seed),pruner=optuna.pruners.MedianPruner()); study.optimize(objective,n_trials=a.optuna_trials)
     best=study.best_params; model=SentenceTransformer(a.model); model.max_seq_length=a.max_length
     loader=__import__('torch').utils.data.DataLoader(examples(rows),shuffle=True,batch_size=best['batch_size'])
-    model.fit(train_objectives=[(loader,losses.MultipleNegativesRankingLoss(model))],epochs=a.epochs,warmup_ratio=best['warmup_ratio'],optimizer_params={'lr':best['learning_rate']},show_progress_bar=False)
+    model.fit(train_objectives=[(loader,losses.MultipleNegativesRankingLoss(model))],epochs=a.epochs,warmup_steps=int(len(loader)*a.epochs*best['warmup_ratio']),optimizer_params={'lr':best['learning_rate']},show_progress_bar=False)
     model.save(a.output_dir)
 
 if __name__=='__main__': main()
