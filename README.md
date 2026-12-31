@@ -198,6 +198,55 @@ claude mcp add kratos-hub -- uv run --directory /absolute/path/to/mcp kratos-mcp
 
 For Claude Desktop, add a `kratos-hub` entry to its MCP configuration using `uv` as the command and `run --directory /absolute/path/to/mcp kratos-mcp` as the arguments. Use an absolute path, save the configuration, and restart Claude Desktop. On Windows, use the full path to `uv.exe` if it is not on `PATH`.
 
+## Use your laptop from your phone with T3 Code
+
+T3 Code runs on your laptop. The Android app is only a remote screen. Your code and your MCP tools stay on the laptop, so using it costs no extra tokens.
+
+### 1. Keep the server running (survives reboot)
+
+```bash
+t3 up          # sets up remote access and the background service
+t3 status      # shows service, T3 Connect and local network settings
+```
+
+`t3 up` installs a background service (`t3code.service`), so it starts when the laptop turns on. You do not need to open the desktop app.
+
+### 2. Connect the Android app
+
+1. Install the T3 Code app on your phone and sign in with the same T3 account.
+2. With **T3 Connect** on, the laptop appears in the app. You can use it from outside your home network.
+3. Without T3 Connect, use pairing: run `t3 pair` on the laptop. It prints a QR code. Scan it in the app.
+4. On the same Wi-Fi, the "Local network" mode also works. The pairing code is the only lock, so do not share it.
+
+> [!WARNING]
+> With local network access on, anyone on your LAN or tailnet can reach the port. Keep your pairing codes private.
+
+### 3. Add repositories and folders
+
+Each repository is a *project* in T3. Add them from the laptop:
+
+```bash
+t3 project add ~/Documentos/mcp
+t3 project add ~/Documentos/APPIS
+t3 project add ~/Documentos/TCC/extrator_markdown
+t3 project rename <project> "Kratos MCP"   # optional friendly name
+t3 project remove <project>                # remove a project you no longer need
+```
+
+Run `t3 project --help` for the exact arguments of your version. A project can also be added in the desktop app with **Add project**.
+
+### 4. Sync and daily use
+
+- Projects and threads live on the laptop. The phone shows the same state, so there is nothing to copy by hand.
+- Code changes are normal files in the repository. Use `git pull` / `git push` as usual to sync with GitHub.
+- The laptop must be on and awake. Check with `t3 status` or `systemctl --user status t3code.service`.
+- Start a thread from the terminal with `t3 thread --help`, and read usage limits with `t3 usage`.
+- Update T3 with `t3 update`. Restart the service with `t3 service --help` if needed.
+
+### 5. Use Kratos tools inside T3
+
+T3 can use this MCP server too. Run `t3 mcp --help` to see how to connect agents, then register the server with the command from [Integration guides](#integration-guides).
+
 ## `kratos-pack` CLI
 
 `kratos-pack` gathers local context and builds a sectioned prompt. `assemble_sectioned_prompt` gives each section a budget, so a long source section cannot crowd out the task. The CLI can work without a free AI key.
@@ -253,8 +302,15 @@ Every design choice in `kratos-mcp` is grounded in engineering literature and ca
 
 ### Security Books
 
-- ***ISO 27001 Foundation*** (Erik Rorstorm, Chapters 1–6 & Annex A) — Stack-agnostic Annex A checks in `iso27001_verify`.
-- ***Pentest em Redes Sem Fio*** and ***Técnicas de Invasão*** — Defensive, read-only Blue Team host and network checks in `host_security_check`.
+These three books are in the local `Seguranca` folder. They were used to design the two security tools:
+
+| Book | Author | Used for |
+| --- | --- | --- |
+| *ISO 27001 Foundation – Study Guide* | Erik Rorstorm | `iso27001_verify`: Chapters 1–6 and Annex A controls, checked in a stack-agnostic way (any backend). |
+| *Pentest em Redes Sem Fio* | Daniel Moreno | `host_security_check`: wireless and network attack patterns, turned into defensive, read-only checks. |
+| *Técnicas de Invasão* | Bruno Fraga | `host_security_check`: real intrusion techniques, turned into Blue Team checks for your own machine. |
+
+Both tools are for defense only. They do not attack other systems.
 
 ### Additional Knowledge Base Books (Cataloged in Obsidian `Books/`)
 - *Build a Large Language Model (From Scratch)* (Sebastian Raschka)
