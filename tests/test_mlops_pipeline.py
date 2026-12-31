@@ -37,11 +37,18 @@ class MineDatasetsPipelineTests(unittest.TestCase):
         (self.vault / ".env").write_text("API_KEY=never-read-this-secret\n", encoding="utf-8")
         (self.logs / "ops.jsonl").write_text(
             json.dumps({"level": "error", "message": "Error in parser.py", "traceback": "Traceback (most recent call last)"}) + "\n"
-            + json.dumps({"message": "Traceback: worker failed"}) + "\n",
+            + json.dumps({"message": "Traceback: worker failed"}) + "\n"
+            + json.dumps({"status": "error", "message": "Security check failed"}) + "\n"
+            + json.dumps({"status": "ok", "message": "Routine task completed"}) + "\n"
+            + json.dumps({"status": "ok", "message": "Routine task completed"}) + "\n"
+            + json.dumps({"tool": "codex_exec", "summary": "Implement parser recovery", "status": "ok"}) + "\n"
+            + json.dumps({"tool": "repo_map", "repo": "sample", "status": "ok"}) + "\n",
             encoding="utf-8",
         )
         (self.codex / "s1.jsonl").write_text(
-            json.dumps({"type": "user_message", "payload": {"role": "user", "content": "Please route this parser.py request"}}) + "\n",
+            json.dumps({"type": "user_message", "payload": {"role": "user", "content": "Please route this parser.py request"}}) + "\n"
+            + json.dumps({"type": "user_message", "payload": {"role": "user", "content": "Fix parser.py and add tests"}}) + "\n"
+            + json.dumps({"type": "user_message", "payload": {"role": "user", "content": "Fix parser.py and add tests"}}) + "\n",
             encoding="utf-8",
         )
         (self.state / "distill_buffer.jsonl").write_text(
@@ -79,6 +86,24 @@ class MineDatasetsPipelineTests(unittest.TestCase):
         self.assertNotIn("never-read-this-secret", combined)
         self.assertNotIn("hidden vault content", combined)
         self.assertNotIn(".obsidian", combined)
+
+    def test_multiclass_labels_and_deduplication(self) -> None:
+        self._run_main()
+        datasets = {
+            name: [json.loads(line) for line in (self.out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
+            for name in ("router", "log_salience", "issues", "ner_guard")
+        }
+        self.assertEqual({row["label"] for row in datasets["router"]}, {"CODEX", "FREE_AI"})
+        self.assertEqual({row["label"] for row in datasets["log_salience"]}, {"ERROR_CRITICAL", "CONTEXT", "NOISE"})
+        for name in ("router", "log_salience", "issues"):
+            texts = [row["text"] for row in datasets[name]]
+            self.assertEqual(len(texts), len(set(texts)), name)
+        ner_keys = [(row["text"], json.dumps(row["spans"], sort_keys=True)) for row in datasets["ner_guard"]]
+        self.assertEqual(len(ner_keys), len(set(ner_keys)))
+        positives = sum(bool(row["spans"]) for row in datasets["ner_guard"])
+        negatives = len(datasets["ner_guard"]) - positives
+        self.assertLessEqual(negatives, positives // 2 + 1)
+        self.assertGreater(negatives, 0)
 
     def test_stats_only_prints_counts_without_creating_output(self) -> None:
         printed = self._run_main("--stats-only")

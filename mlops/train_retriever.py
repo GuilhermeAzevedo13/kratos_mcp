@@ -19,7 +19,14 @@ def main():
     random.seed(a.seed); np.random.seed(a.seed)
     rows=[json.loads(x) for x in Path(a.dataset).read_text(encoding='utf-8').splitlines() if x.strip()]
     if len(rows)<2 or any(not all(k in r for k in ('query','positive')) for r in rows): raise ValueError('rows require query and positive fields')
-    train,valid=train_test_split(rows,test_size=.2,random_state=a.seed)
+    unique_queries=sorted({r['query'] for r in rows})
+    if len(unique_queries)>=2:
+        train_queries,valid_queries=train_test_split(unique_queries,test_size=.2,random_state=a.seed)
+        train_set=set(train_queries)
+        train=[r for r in rows if r['query'] in train_set]
+        valid=[r for r in rows if r['query'] not in train_set]
+    else:
+        train,valid=train_test_split(rows,test_size=.2,random_state=a.seed)
     def examples(items): return [InputExample(texts=[str(r['query']),str(r['positive'])]) for r in items]
     def score(model):
         queries=model.encode(['query: '+str(r['query']) for r in valid],normalize_embeddings=True); docs=model.encode(['passage: '+str(r['positive']) for r in valid],normalize_embeddings=True)

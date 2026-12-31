@@ -14,6 +14,8 @@ from kratos_mcp.core.privacy import is_sensitive_path, redact_text
 
 DEFAULT_BUFFER = STATE_DIR / "distill_buffer.jsonl"
 OUT_FILES = ("router.jsonl", "issues.jsonl", "retriever_pairs.jsonl", "ner_guard.jsonl", "log_salience.jsonl")
+EDIT_INTENT = re.compile(r"\b(?:code[ -]?edit|implement\w*|fix\w*|debug\w*|refactor\w*|test\w*|creat\w*|deploy\w*|modif\w*|writ\w*|build\w*)\b", re.I)
+NER_HINT = re.compile(r"(?i)\b[a-z0-9_./-]+\.(?:py|js|ts|md|json|toml)\b|\bhttps?://[^\s)\]>]+|\b(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*\b|\[REDACTED[^]]*\]")
 
 
 def clean(value: Any) -> str:
@@ -71,7 +73,8 @@ def session_rows(codex_dir: Path, out: dict[str, list[dict[str, Any]]], counts: 
             if len(text) < 10:
                 continue
             if text:
-                out["router.jsonl"].append({"text": text, "label": "CODEX", "source": path.name})
+                label = "FREE_AI" if len(text) < 140 and not EDIT_INTENT.search(text) and "```" not in text else "CODEX"
+                out["router.jsonl"].append({"text": text, "label": label, "source": path.name})
                 counts["session_user_messages"] += 1
                 counts["session_tokens_estimate"] += len(text.split())
                 counts["session_referenced_files"] += len(re.findall(r"(?:[A-Za-z]:)?[/\\][\w./\\-]+|\b[\w.-]+\.(?:py|js|ts|md|json|toml)\b", text))
@@ -105,6 +108,17 @@ def lexical_score(query: str, text: str) -> float:
     return sum(words.count(term) for term in terms) / max(1, len(words) ** 0.5)
 
 
+def dedupe_rows(rows: list[dict[str, Any]], *, spans: bool = False) -> list[dict[str, Any]]:
+    seen: set[Any] = set()
+    unique = []
+    for row in rows:
+        key = (row["text"], json.dumps(row["spans"], sort_keys=True)) if spans else row["text"]
+        if key not in seen:
+            seen.add(key)
+            unique.append(row)
+    return unique
+
+
 def mine(args: argparse.Namespace) -> tuple[dict[str, list[dict[str, Any]]], Counter[str]]:
     datasets = {name: [] for name in OUT_FILES}
     counts: Counter[str] = Counter()
@@ -123,7 +137,9 @@ def mine(args: argparse.Namespace) -> tuple[dict[str, list[dict[str, Any]]], Cou
         for path, text in clean_notes if text.strip()
     ]
     note_spans: Counter[Path] = Counter()
+    negative_candidates: list[str] = []
     for path, text in clean_notes:
+        negative_candidates.extend(line.strip() for line in text.splitlines() if line.strip() and not NER_HINT.search(line))
         rel = str(path.relative_to(args.vault))
         sections = note_sections(text)
         for heading, body in sections:
@@ -164,23 +180,64 @@ def mine(args: argparse.Namespace) -> tuple[dict[str, list[dict[str, Any]]], Cou
         if not text:
             continue
         if slot == "router_norm":
-            datasets["router.jsonl"].append({"text": text, "label": "FREE_AI", "source": str(args.distill_buffer)})
+            label = row.get("label")
+            datasets["router.jsonl"].append({"text": text, "label": label if label in ("CODEX", "FREE_AI") else "FREE_AI", "source": str(args.distill_buffer)})
         elif slot == "log_salience":
-            datasets["log_salience.jsonl"].append({"text": text, "label": "CONTEXT"})
+            label = row.get("label")
+            datasets["log_salience.jsonl"].append({"text": text, "label": label if label in ("ERROR_CRITICAL", "CONTEXT", "NOISE") else "CONTEXT"})
+    noise_rows: list[dict[str, Any]] = []
+    ops_router: dict[str, list[dict[str, Any]]] = {"CODEX": [], "FREE_AI": []}
     for row in read_jsonl(args.ops_log):
         raw = clean(row)
         lowered = raw.lower()
         if any(word in lowered for word in ("error", "exception", "failed", "traceback")):
             datasets["issues.jsonl"].append({"text": raw, "priority": "P1" if "critical" in lowered else "P2", "kind": "bug"})
-            datasets["log_salience.jsonl"].append({"text": raw, "label": "ERROR_CRITICAL" if "critical" in lowered else "CONTEXT"})
+        status = str(row.get("status", "")).lower()
+        if any(word in lowered for word in ("critical", "fatal", "security")) or (status == "error" and "traceback" in lowered):
+            label = "ERROR_CRITICAL"
+        elif any(word in lowered for word in ("error", "exception", "failed", "traceback", "timeout", "warning")):
+            label = "CONTEXT"
+        else:
+            label = "NOISE"
+        (noise_rows if label == "NOISE" else datasets["log_salience.jsonl"]).append({"text": raw, "label": label})
+        tool = row.get("tool")
+        if tool == "codex_exec":
+            prompt = clean(row.get("summary") or row.get("text") or "").strip()
+            if prompt:
+                ops_router["CODEX"].append({"text": prompt, "label": "CODEX", "source": "ops_log"})
+        elif tool in ("llm_summarize", "repo_map", "graph_query", "code_search", "obsidian_search"):
+            repo = row.get("repo", "")
+            repo_name = Path(repo).name if isinstance(repo, str) and repo and not is_sensitive_path(Path(repo)) else "repository"
+            prompt = clean(f"Review {tool} results for {repo_name} (status: {status or 'unknown'})")
+            ops_router["FREE_AI"].append({"text": prompt, "label": "FREE_AI", "source": "ops_log"})
+        negative_candidates.extend(line.strip() for line in raw.splitlines() if line.strip() and not NER_HINT.search(line))
         for match in re.finditer(r"(?i)(?:[a-z0-9_./-]+\.(?:py|js|ts|md|json|toml))", raw):
             _span(datasets["ner_guard.jsonl"], raw, "FILE_HINT", match.start(), match.end())
         for match in re.finditer(r"\bhttps?://[^\s)\]>]+", raw):
             _span(datasets["ner_guard.jsonl"], raw, "ENDPOINT", match.start(), match.end())
-    for sample in ("api_key = \"[REDACTED]\"", "secret: [REDACTED]", "password=[REDACTED]"):
+    for sample in ("api_key = \"[REDACTED]\"", "secret: [REDACTED]", "password=[REDACTED]", "Authorization: Bearer [REDACTED]", "token=[REDACTED]", "DATABASE_URL=[REDACTED]", "private_key=[REDACTED]"):
         safe = clean(sample)
         _span(datasets["ner_guard.jsonl"], safe, "SECRET_CTX", 0, len(safe))
     session_rows(args.codex_dir, datasets, counts)
+    for label in ("CODEX", "FREE_AI"):
+        other = "FREE_AI" if label == "CODEX" else "CODEX"
+        other_count = sum(row["label"] == other for row in datasets["router.jsonl"])
+        datasets["router.jsonl"].extend(ops_router[label][:max(10, 2 * other_count)])
+    for name in ("router.jsonl", "log_salience.jsonl", "issues.jsonl"):
+        datasets[name] = dedupe_rows(datasets[name])
+    non_noise = sum(row["label"] != "NOISE" for row in datasets["log_salience.jsonl"])
+    noise_rows = dedupe_rows(noise_rows)
+    datasets["log_salience.jsonl"].extend(noise_rows[:max(50, 2 * non_noise)])
+    datasets["log_salience.jsonl"] = dedupe_rows(datasets["log_salience.jsonl"])
+    datasets["ner_guard.jsonl"] = dedupe_rows(datasets["ner_guard.jsonl"], spans=True)
+    positive_count = len(datasets["ner_guard.jsonl"])
+    ner_texts = {row["text"] for row in datasets["ner_guard.jsonl"]}
+    for text in dict.fromkeys(negative_candidates):
+        if len(datasets["ner_guard.jsonl"]) - positive_count >= positive_count // 2 + 1:
+            break
+        if text not in ner_texts:
+            datasets["ner_guard.jsonl"].append({"text": text, "spans": []})
+            ner_texts.add(text)
     counts.update({name.removesuffix(".jsonl"): len(rows) for name, rows in datasets.items()})
     return datasets, counts
 
