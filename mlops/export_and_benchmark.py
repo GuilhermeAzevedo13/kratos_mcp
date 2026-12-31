@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import math
 import os
@@ -134,25 +135,51 @@ def _read_eval(path: Path | None) -> list[dict[str, Any]]:
 
 def _export(checkpoint: Path, out_dir: Path, task: str) -> tuple[Any, dict[str, Any]]:
     from transformers import AutoConfig, AutoTokenizer
-    from optimum.onnxruntime import (ORTModelForFeatureExtraction, ORTModelForSequenceClassification,
-                                     ORTModelForTokenClassification)
 
     config = AutoConfig.from_pretrained(str(checkpoint))
     tokenizer = AutoTokenizer.from_pretrained(str(checkpoint))
-    model_class = {"sequence-classification": ORTModelForSequenceClassification,
-                   "feature-extraction": ORTModelForFeatureExtraction,
-                   "token-classification": ORTModelForTokenClassification}[task]
-    model = model_class.from_pretrained(str(checkpoint), export=True, provider="CPUExecutionProvider")
-    model.save_pretrained(str(out_dir))
-    tokenizer.save_pretrained(str(out_dir))
-    generated = out_dir / "model.onnx"
-    if not generated.exists():
-        candidates = sorted(out_dir.glob("*.onnx"))
-        if not candidates:
-            raise RuntimeError("Optimum export did not produce an ONNX model")
-        generated = candidates[0]
-        if generated.name != "model.onnx":
-            shutil.copy2(generated, out_dir / "model.onnx")
+    try:
+        from optimum.onnxruntime import (ORTModelForFeatureExtraction, ORTModelForSequenceClassification,
+                                        ORTModelForTokenClassification)
+
+        model_class = {"sequence-classification": ORTModelForSequenceClassification,
+                       "feature-extraction": ORTModelForFeatureExtraction,
+                       "token-classification": ORTModelForTokenClassification}[task]
+        model = model_class.from_pretrained(str(checkpoint), export=True, provider="CPUExecutionProvider")
+        model.save_pretrained(str(out_dir))
+        generated = out_dir / "model.onnx"
+        if not generated.exists():
+            candidates = sorted(out_dir.glob("*.onnx"))
+            if not candidates:
+                raise RuntimeError("Optimum export did not produce an ONNX model")
+            generated = candidates[0]
+            if generated.name != "model.onnx":
+                shutil.copy2(generated, out_dir / "model.onnx")
+        tokenizer.save_pretrained(str(out_dir))
+    except Exception:
+        import torch
+        from transformers import AutoModel, AutoModelForSequenceClassification, AutoModelForTokenClassification
+
+        auto_cls = {"sequence-classification": AutoModelForSequenceClassification,
+                    "feature-extraction": AutoModel,
+                    "token-classification": AutoModelForTokenClassification}[task]
+        model = auto_cls.from_pretrained(str(checkpoint)).eval()
+        model.cpu()
+        encoded = tokenizer("kratos benchmark", return_tensors="pt")
+        input_names = list(encoded.keys())
+        output_names = ["last_hidden_state" if task == "feature-extraction" else "logits"]
+        dynamic_axes = {name: {0: "batch_size", 1: "sequence_length"} for name in input_names}
+        dynamic_axes[output_names[0]] = {0: "batch_size"}
+        if task in ("token-classification", "feature-extraction"):
+            dynamic_axes[output_names[0]][1] = "sequence_length"
+        export_kwargs = {"input_names": input_names, "output_names": output_names,
+                         "dynamic_axes": dynamic_axes, "opset_version": 14}
+        if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+            export_kwargs["dynamo"] = False
+        torch.onnx.export(model, tuple(encoded[name] for name in input_names),
+                          str(out_dir / "model.onnx"), **export_kwargs)
+        model.config.save_pretrained(str(out_dir))
+        tokenizer.save_pretrained(str(out_dir))
     source_tokenizer = checkpoint / "tokenizer.json"
     if source_tokenizer.is_file():
         shutil.copy2(source_tokenizer, out_dir / "tokenizer.json")
