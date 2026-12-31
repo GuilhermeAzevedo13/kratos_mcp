@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
 import json
 import re
 from pathlib import Path
 
-from kratos_mcp.config import OBSIDIAN_VAULT, resolve_repo_root
+from kratos_mcp.config import OBSIDIAN_VAULT, STATE_DIR, resolve_repo_root
 from kratos_mcp.core.budget import truncate_line, truncate_text
 from kratos_mcp.core.privacy import is_sensitive_path, redact_text
-from kratos_mcp.core.ranking import bm25_rank
+from kratos_mcp.core.ranking import bm25_rank, tokenize_terms
 from kratos_mcp.core.telemetry import OpTimer, log_op
 
 
@@ -28,7 +29,14 @@ def _safe_vault_path(note_path: str) -> Path | None:
     return target
 
 
-def obsidian_search(query: str, scope: str | None = None, max_results: int = 10) -> str:
+def obsidian_search(
+    query: str,
+    scope: str | None = None,
+    max_results: int = 10,
+    folder: str | None = None,
+    tag: str | None = None,
+    modified_after: str | None = None,
+) -> str:
     """Search markdown notes in the Obsidian vault, returning only paths and short snippets."""
     timer = OpTimer()
     vault = OBSIDIAN_VAULT.resolve()
@@ -48,6 +56,9 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
 
     candidates: list[dict] = []
     max_results = max(1, min(max_results, 30))
+    folder_prefix = folder.strip("/ ") if folder else None
+    wanted_tag = tag.lstrip("#").lower() if tag else None
+    after = datetime.strptime(modified_after, "%Y-%m-%d").timestamp() if modified_after else None
 
     md_files = sorted(
         (m for m in search_root.rglob("*.md") if ".obsidian" not in m.parts and not is_sensitive_path(m)),
@@ -57,6 +68,11 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
 
     for md in md_files:
         rel = md.relative_to(vault)
+        rel_str = rel.as_posix()
+        if folder_prefix and not (rel_str == folder_prefix or rel_str.startswith(folder_prefix + "/")):
+            continue
+        if after is not None and md.stat().st_mtime <= after:
+            continue
         path_match = bool(pattern.search(str(rel)))
         try:
             text = md.read_text(encoding="utf-8", errors="ignore")
@@ -69,19 +85,52 @@ def obsidian_search(query: str, scope: str | None = None, max_results: int = 10)
             end = next((idx for idx, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
             if end:
                 frontmatter = " ".join(lines[1:end])
+                if wanted_tag:
+                    tag_lines = lines[1:end]
+                    tags: list[str] = []
+                    for pos, raw in enumerate(tag_lines):
+                        match = re.match(r"^tags:\s*(.*)$", raw)
+                        if not match:
+                            continue
+                        value = match.group(1).strip()
+                        if value.startswith("["):
+                            tags = [part.strip(" '\"#") for part in value.strip("[]").split(",")]
+                        elif value:
+                            tags = [value.strip(" '\"#")]
+                        else:
+                            for next_line in tag_lines[pos + 1:]:
+                                item = re.match(r"^\s+-\s+(.+)$", next_line)
+                                if not item:
+                                    break
+                                tags.append(item.group(1).strip(" '\"#"))
+                        break
+                    if wanted_tag not in (item.lower() for item in tags):
+                        continue
+        if wanted_tag and not frontmatter:
+            continue
         boost_text = f"{rel} {headings} {frontmatter}"
+        title_links = f"{md.stem} {rel} " + " ".join(re.findall(r"\[\[([^\]]+)\]\]", text))
         if path_match:
-            candidates.append({"display": f"{rel}: [title match]", "text": str(rel), "boost_text": boost_text})
+            candidates.append({"display": f"{rel}: [title match]", "text": str(rel), "boost_text": boost_text, "title_links": title_links})
         for idx, line in enumerate(lines, start=1):
             if pattern.search(line):
-                candidates.append({"display": truncate_line(f"{rel}:{idx}: {line.strip()}", 160), "text": line, "boost_text": boost_text})
+                candidates.append({"display": truncate_line(f"{rel}:{idx}: {line.strip()}", 160), "text": line, "boost_text": boost_text, "title_links": title_links})
 
     if not candidates:
         msg = f"No Obsidian notes matching '{query}'."
         log_op(repo="obsidian", tool="obsidian_search", status="empty", duration_ms=timer.elapsed_ms(), returned_chars=len(msg))
         return msg
 
-    results = [item["display"] for item in bm25_rank(query, candidates)[:max_results]]
+    bm25_order = bm25_rank(query, candidates)
+    ranks = {id(item): 1 / (60 + rank) for rank, item in enumerate(bm25_order, 1)}
+    terms = set(tokenize_terms(query))
+    title_order = sorted(
+        (item for item in candidates if terms & set(tokenize_terms(item["title_links"]))),
+        key=lambda item: -len(terms & set(tokenize_terms(item["title_links"]))),
+    )
+    for rank, item in enumerate(title_order, 1):
+        ranks[id(item)] += 1 / (60 + rank)
+    results = [item["display"] for item in sorted(bm25_order, key=lambda item: -ranks[id(item)])[:max_results]]
     out, truncated = truncate_text("\n".join(results), max_chars=4000)
     log_op(repo="obsidian", tool="obsidian_search", status="truncated" if truncated else "ok", duration_ms=timer.elapsed_ms(), returned_chars=len(out))
     return out
@@ -803,8 +852,9 @@ def obsidian_reindex_graph(
     vault_dir: Path | None = None,
     prune_broken: bool = True,
     build_mocs: bool = True,
+    incremental: bool = True,
 ) -> str:
-    """Reindex the entire Obsidian vault: prune broken wikilinks, sync frontmatter/colors, relink graph, and build MOCs."""
+    """Reindex changed notes (or the entire vault), links, frontmatter, and MOCs."""
     timer = OpTimer()
     vault = (vault_dir or OBSIDIAN_VAULT).resolve()
     if not vault.is_dir():
@@ -816,12 +866,36 @@ def obsidian_reindex_graph(
         m for m in vault.rglob("*.md")
         if ".obsidian" not in m.parts and not is_sensitive_path(m)
     )
+    state_path = STATE_DIR / "obsidian_index_state.json"
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, json.JSONDecodeError):
+        state = {}
+    vault_key = str(vault)
+    previous = state.get(vault_key, {}) if incremental else {}
+    if not isinstance(previous, dict):
+        previous = {}
+    initial_hashes: dict[str, str] = {}
+    for md in notes:
+        try:
+            initial_hashes[md.relative_to(vault).as_posix()] = hashlib.sha256(md.read_bytes()).hexdigest()
+        except OSError:
+            continue
+    # Deleted files can leave broken links in otherwise unchanged notes.
+    if set(previous) - set(initial_hashes):
+        previous = {}
+    changed = {rel for rel, digest in initial_hashes.items() if previous.get(rel) != digest}
+    skipped_notes = len(initial_hashes) - len(changed)
     pruned_total = 0
     compacted_total = 0
     mocs_updated = 0
 
     for md in notes:
         rel = md.relative_to(vault).as_posix()
+        if rel not in changed:
+            continue
         role = (
             "hub"
             if (md.parent / md.stem).is_dir() or md.name == "_Index.md"
@@ -837,7 +911,8 @@ def obsidian_reindex_graph(
             text, pruned = _prune_broken_wikilinks(text, vault)
             pruned_total += pruned
         text = _ensure_frontmatter(text, _infer_tags(rel, role_tag=role))
-        md.write_text(text, encoding="utf-8")
+        if text != md.read_text(encoding="utf-8", errors="ignore"):
+            md.write_text(text, encoding="utf-8")
         if _compact_long_note(md, vault):
             compacted_total += 1
 
@@ -850,6 +925,8 @@ def obsidian_reindex_graph(
         if md.name == "_Index.md":
             continue
         rel = md.relative_to(vault).as_posix()
+        if incremental and rel not in changed and rel in initial_hashes:
+            continue
         if not md.is_file():
             continue
         try:
@@ -858,7 +935,7 @@ def obsidian_reindex_graph(
             continue
         obsidian_link_graph(md, f"{md.stem} {rel} {text[:1500]}", vault_dir=vault, bidirectional=True)
 
-    if build_mocs:
+    if build_mocs and (changed or not incremental):
         for item in sorted(vault.iterdir()):
             if item.is_dir() and _maybe_update_folder_moc(vault, item):
                 mocs_updated += 1
@@ -866,13 +943,31 @@ def obsidian_reindex_graph(
     _sync_graph_colors(vault)
 
     orphans = 0
-    for md in all_notes:
-        if "[[" not in md.read_text(encoding="utf-8", errors="ignore"):
+    final_notes = sorted(
+        m for m in vault.rglob("*.md")
+        if ".obsidian" not in m.parts and not is_sensitive_path(m)
+    )
+    final_hashes: dict[str, str] = {}
+    for md in final_notes:
+        rel = md.relative_to(vault).as_posix()
+        try:
+            content = md.read_bytes()
+        except OSError:
+            continue
+        final_hashes[rel] = hashlib.sha256(content).hexdigest()
+        if b"[[" not in content:
             orphans += 1
 
+    state[vault_key] = final_hashes
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = state_path.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp_path.replace(state_path)
+
     msg = (
-        f"Reindexed {len(all_notes)} notes | pruned {pruned_total} broken links | "
-        f"compacted {compacted_total} long notes | updated {mocs_updated} MOCs | orphans: {orphans}."
+        f"Reindexed {len(final_notes)} notes | pruned {pruned_total} broken links | "
+        f"compacted {compacted_total} long notes | updated {mocs_updated} MOCs | orphans: {orphans} | "
+        f"updated_notes: {len(changed)} | skipped_notes: {skipped_notes}."
     )
     log_op(repo="obsidian", tool="obsidian_reindex_graph", status="ok", duration_ms=timer.elapsed_ms(), returned_chars=len(msg))
     return msg

@@ -14,6 +14,22 @@ from kratos_mcp.core.telemetry import OpTimer, log_op, read_recent_ops, summariz
 from kratos_mcp.tools.offload import call_free_llm
 
 
+def _provider_budget_alerts(quota: dict) -> list[str]:
+    alerts: list[str] = []
+    for name, usage in quota.items():
+        if not usage.get("configured"):
+            continue
+        for label, used_key, safe_key in (
+            ("TPM", "used_tpm_1m", "safe_tpm"),
+            ("RPM", "used_rpm_1m", "safe_rpm"),
+            ("RPD", "used_rpd", "safe_rpd"),
+        ):
+            used, safe = usage.get(used_key, 0), usage.get(safe_key, 0)
+            if safe and used / safe > 0.8:
+                alerts.append(f"ALERT (>80%): {name} {label} {used}/{safe} ({used / safe:.0%})")
+    return alerts
+
+
 def ops_diagnose(limit_issues: int = 25, use_free_ai: bool = True) -> str:
     """Analyze recent MCP operation stats and failures, optionally using a free LLM for fixes."""
     timer = OpTimer()
@@ -57,6 +73,9 @@ def ops_diagnose(limit_issues: int = 25, use_free_ai: bool = True) -> str:
                 f"- {name} ({q['model']}): {q['free_pct']}% free | 1m={q['used_tpm_1m']}/{q['safe_tpm']} tok "
                 f"({q['used_rpm_1m']}/{q['safe_rpm']} req) | day={q['used_rpd']}/{q['safe_rpd']} req"
             )
+    alerts = _provider_budget_alerts(quota)
+    if alerts:
+        lines.extend(["", "budget_alerts:", *alerts, f"Est. tokens saved: {stats['tokens_saved_est']}"])
 
     provider = "local"
     if issues:
@@ -125,6 +144,12 @@ def harness_budget(repo_path: str | None = None, include_global: bool = True) ->
 
     status_badge = "OVER BUDGET" if total_tokens > 20_000 else "WITHIN BUDGET"
     lines_out.append(f"\nAlways-On Total: ~{total_tokens} / 20000 tokens [{status_badge}]")
+    alerts = _provider_budget_alerts(QuotaGovernor().get_status())
+    if total_tokens / 20_000 > 0.8:
+        alerts.append(f"ALERT (>80%): session budget {total_tokens}/20000 tokens ({total_tokens / 20_000:.0%})")
+    if alerts:
+        saved = summarize_ops_stats(limit=200)["tokens_saved_est"]
+        lines_out.extend(["", "budget_alerts:", *alerts, f"Est. tokens saved: {saved}"])
     out = "\n".join(lines_out)
     log_op(
         repo=root.name,

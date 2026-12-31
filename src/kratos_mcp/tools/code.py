@@ -83,6 +83,8 @@ def code_search(
     max_results: int = 20,
     file_glob: str | None = None,
     offset: int = 0,
+    path_prefix: str | None = None,
+    extension: str | None = None,
 ) -> str:
     """Search code across a repo with noise filtering, sensitive-file exclusion, and pagination."""
     timer = OpTimer()
@@ -91,6 +93,14 @@ def code_search(
     offset = max(0, offset)
     collect_cap = max(5000, offset + max_results + 1)
     matches: list[str] = []
+    prefix = path_prefix.replace("\\", "/").removeprefix("./").strip("/") if path_prefix else None
+    suffix = ("." + extension.lstrip(".")).lower() if extension else None
+
+    def matches_path(path: str) -> bool:
+        normalized = path.replace("\\", "/")
+        return (not prefix or normalized == prefix or normalized.startswith(prefix + "/")) and (
+            not suffix or normalized.lower().endswith(suffix)
+        )
 
     rg_bin = shutil.which("rg")
     if rg_bin:
@@ -104,7 +114,7 @@ def code_search(
         for line in proc.stdout.splitlines():
             rel_line = line.replace(str(root) + os.sep, "", 1)
             path_part = rel_line.split(":", 1)[0]
-            if is_sensitive_path(path_part):
+            if is_sensitive_path(path_part) or not matches_path(path_part):
                 continue
             matches.append(truncate_line(rel_line))
             if len(matches) >= collect_cap:
@@ -122,7 +132,7 @@ def code_search(
                     continue
                 fpath = Path(current_root) / fname
                 rel = fpath.relative_to(root)
-                if is_sensitive_path(rel):
+                if is_sensitive_path(rel) or not matches_path(rel.as_posix()):
                     continue
                 try:
                     if fpath.stat().st_size > 512_000:

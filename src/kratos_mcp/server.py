@@ -21,8 +21,11 @@ from kratos_mcp.tools.code import (
     repo_overview,
 )
 from kratos_mcp.tools.compliance import host_security_check, iso27001_verify
+from kratos_mcp.tools.documents import doc_extract_structured
 from kratos_mcp.tools.graph import graph_query, graph_summary
+from kratos_mcp.tools.guardrails import guardrail_check
 from kratos_mcp.tools.issues import kratos_issue
+from kratos_mcp.tools.meetings import meeting_capture
 from kratos_mcp.tools.obsidian import (
     obsidian_capture_idea,
     obsidian_read_section,
@@ -34,6 +37,7 @@ from kratos_mcp.tools.obsidian import (
 from kratos_mcp.tools.offload import codex_exec, llm_summarize, review_git_diff, run_check, verification_loop
 from kratos_mcp.tools.ops import harness_budget, ops_diagnose
 from kratos_mcp.tools.railway import railway_prod_logs
+from kratos_mcp.tools.workflow import workflow_checkpoint
 
 mcp = MCPServer(
     "kratos-hub",
@@ -101,6 +105,10 @@ for _tool_fn in (
     kratos_issue,
     iso27001_verify,
     host_security_check,
+    guardrail_check,
+    meeting_capture,
+    workflow_checkpoint,
+    doc_extract_structured,
 ):
     _register_tool(_tool_fn)
 
