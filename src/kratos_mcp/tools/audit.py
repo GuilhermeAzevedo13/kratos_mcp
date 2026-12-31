@@ -12,7 +12,7 @@ import httpx
 from kratos_mcp.config import MAX_OUTPUT_CHARS
 from kratos_mcp.core.budget import truncate_text
 from kratos_mcp.core.privacy import redact_text
-from kratos_mcp.core.telemetry import OpTimer, log_op
+from kratos_mcp.core.telemetry import OpTimer, log_op, sample_log_salience
 
 _REQUIRED = (
     "KRATOS_AUDIT_API_BASE_URL",
@@ -139,6 +139,11 @@ def _run(tool: str, path_key: str, params: dict[str, Any]) -> str:
         output, raw_chars, redactions = _format(payload, tool, config)
         log_op(repo="audit", tool=tool, status="ok", duration_ms=timer.elapsed_ms(),
                raw_chars=raw_chars, returned_chars=len(output), redactions=redactions)
+        if tool == "audit_logs":
+            try:
+                sample_log_salience(output, source=tool)
+            except Exception:
+                pass
         return output
     except ValueError as exc:
         # Only our fixed configuration messages may reach the caller or telemetry.

@@ -22,7 +22,18 @@ from kratos_mcp.core.privacy import (
     sanitize_prompt_injection,
 )
 from kratos_mcp.core.quota import ProviderSpec, QuotaGovernor
-from kratos_mcp.core.telemetry import OpTimer, log_op
+from kratos_mcp.core.telemetry import OpTimer, log_op, record_distill_sample
+
+
+def _capture_router_sample(input_text: str, tool: str, label: str, task_kind: str | None = None) -> None:
+    """Keep dataset capture from affecting tool execution."""
+    output = {"tool": tool, "label": label}
+    if task_kind is not None:
+        output = {"tool": tool, "task_kind": task_kind, "label": label}
+    try:
+        record_distill_sample(slot="router_norm", input_text=input_text[:500], teacher_output=output, label=label)
+    except Exception:
+        pass
 
 _DEFAULT_SYSTEM = (
     "You are a concise code and log analyzer. Return only factual findings, "
@@ -296,6 +307,7 @@ def llm_summarize(
             returned_chars=len(out),
             redactions=redactions,
         )
+        _capture_router_sample(instruction, "llm_summarize", "FREE_AI")
         return out
 
     effective_allow_training = allow_training or (PRIVACY_MODE != "strict")
@@ -324,6 +336,7 @@ def llm_summarize(
         returned_chars=len(out),
         redactions=redactions,
     )
+    _capture_router_sample(instruction, "llm_summarize", "FREE_AI")
     return out
 
 
@@ -654,6 +667,8 @@ def codex_exec(
     if not clean_prompt:
         log_op(repo=root.name, tool="codex_exec", status="error", duration_ms=timer.elapsed_ms(), error="empty_prompt")
         return "FAIL: empty prompt"
+
+    _capture_router_sample(prompt, "codex_exec", "CODEX", task_kind)
 
     with tempfile.NamedTemporaryFile(prefix="kratos_codex_", suffix=".txt", delete=False) as tf:
         last_msg_path = Path(tf.name)

@@ -4,10 +4,89 @@ from __future__ import annotations
 
 import json
 import time
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+from kratos_mcp import config
 from kratos_mcp.config import LOG_DIR
+from kratos_mcp.core.privacy import redact_text
+
+
+def record_distill_sample(
+    slot: str,
+    input_text: str,
+    teacher_output: str | dict,
+    label: str | None = None,
+    local_confidence: float | None = None,
+    state_dir: Path | None = None,
+) -> bool:
+    """Append a redacted training sample to the bounded local buffer."""
+    if not config.DISTILL_CAPTURE or not input_text:
+        return False
+
+    def redact_value(value):
+        if isinstance(value, str):
+            return redact_text(value)[0]
+        if isinstance(value, dict):
+            return {redact_value(key): redact_value(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [redact_value(item) for item in value]
+        return value
+
+    try:
+        clean_input = redact_text(input_text)[0]
+        output = redact_value(teacher_output)
+        sample = {
+            "slot": slot,
+            "input_text": clean_input[:1500],
+            "teacher_output": output,
+            "label": label,
+            "local_confidence": local_confidence,
+        }
+        path = (state_dir if state_dir is not None else config.STATE_DIR) / "distill_buffer.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(sample, ensure_ascii=False) + "\n")
+        with path.open(encoding="utf-8") as fh:
+            recent = deque(fh, maxlen=5001)
+        if len(recent) > 5000:
+            path.write_text("".join(list(recent)[-5000:]), encoding="utf-8")
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def sample_log_salience(text: str, source: str = "logs", limit: int = 5) -> int:
+    """Capture a few distinct log lines, prioritizing severe events."""
+    buckets: dict[str, list[str]] = {"ERROR_CRITICAL": [], "CONTEXT": [], "NOISE": []}
+    seen: set[str] = set()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line in seen:
+            continue
+        seen.add(line)
+        lower = line.lower()
+        if any(word in lower for word in ("critical", "fatal", "panic", "security", "traceback", "status=500")):
+            label = "ERROR_CRITICAL"
+        elif any(word in lower for word in ("error", "exception", "failed", "timeout", "warning")):
+            label = "CONTEXT"
+        else:
+            label = "NOISE"
+        buckets[label].append(line)
+
+    captured = 0
+    for label in ("ERROR_CRITICAL", "CONTEXT", "NOISE"):
+        candidates = buckets[label][:2] if label == "NOISE" else buckets[label]
+        for line in candidates:
+            if captured >= limit:
+                return captured
+            if record_distill_sample(
+                slot="log_salience", input_text=line,
+                teacher_output={"source": source, "label": label}, label=label,
+            ):
+                captured += 1
+    return captured
 
 
 def _ops_log_path(log_path: Path | None = None) -> Path:
@@ -49,6 +128,15 @@ def log_op(
     path = _ops_log_path(log_path)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+    if status == "error" and error:
+        try:
+            record_distill_sample(
+                slot="log_salience", input_text=f"{tool}: {error}",
+                teacher_output={"tool": tool, "status": status},
+                label="ERROR_CRITICAL" if any(k in error.lower() for k in ("critical", "fatal", "security", "traceback")) else "CONTEXT",
+            )
+        except Exception:
+            pass
 
 
 def read_recent_ops(

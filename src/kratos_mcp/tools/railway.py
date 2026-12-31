@@ -12,7 +12,7 @@ from pathlib import Path
 from kratos_mcp.config import MAX_OUTPUT_CHARS
 from kratos_mcp.core.budget import truncate_text
 from kratos_mcp.core.privacy import redact_text
-from kratos_mcp.core.telemetry import OpTimer, log_op
+from kratos_mcp.core.telemetry import OpTimer, log_op, sample_log_salience
 
 _ALLOWED_SUBCOMMANDS = frozenset({"logs"})
 _BLOCKED_SUBCOMMANDS = frozenset({
@@ -128,6 +128,11 @@ def railway_prod_logs(
         status = "ok" if result.returncode == 0 else "error"
         if result.returncode != 0:
             output = f"Railway logs request failed (exit {result.returncode}): {output}"
+        else:
+            try:
+                sample_log_salience(output, source="railway_prod_logs")
+            except Exception:
+                pass
         return output
     except subprocess.TimeoutExpired:
         return "Railway logs request timed out after 30 seconds."
