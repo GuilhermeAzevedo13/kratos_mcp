@@ -2,7 +2,7 @@
 
 # Kratos MCP
 
-**v0.3.1 · 28 Tools · 4 Resources · 6 Prompts**
+**v0.3.2 · 35 Tools · 4 Resources · 6 Prompts**
 
 Kratos MCP helps coding assistants find the right context before they edit. It combines local code search, repository maps, an Obsidian knowledge base, safe checks, and optional free AI providers. `kratos-mcp` is the MCP server; `kratos-pack` is the command line tool for preparing a task before a chat.
 
@@ -47,24 +47,26 @@ flowchart TD
 | `repo_overview` | Shows a short directory overview. |
 | `repo_map` | Ranks important files and symbols with PageRank. |
 | `detect_hotspots` | Finds large or risky areas before a change. |
-| `code_search` | Searches code with BM25 ranking and pagination. |
+| `code_search` | Searches code with BM25 ranking, pagination, and optional `path_prefix` / `extension` filters. |
 | `code_outline` | Lists symbols and line numbers without full bodies. |
 | `code_read_slice` | Reads an exact line range or logical block. |
 | `graph_summary` | Summarizes an existing repository graph. |
 | `graph_query` | Answers a focused question from that graph. |
 
-### Obsidian & Ideas (6)
+### Obsidian, Meetings & Documents (8)
 
 | Tool | What it does |
 | --- | --- |
-| `obsidian_search` | Finds notes by topic. |
+| `obsidian_search` | Finds notes with BM25 + Reciprocal Rank Fusion (RRF) and metadata filters (`folder`, `tag`, `modified_after`). |
 | `obsidian_read_section` | Reads one note section. |
 | `obsidian_upsert_note` | Creates or updates a section. |
 | `obsidian_capture_idea` | Captures an idea in the vault. |
-| `obsidian_reindex_graph` | Refreshes links, MOCs, and graph colors. |
+| `obsidian_reindex_graph` | Incrementally refreshes links, MOCs, and graph colors using SHA-256 change detection. |
 | `record_lesson` | Saves a solved problem under `Troubleshooting/`. |
+| `meeting_capture` | Turns meeting or voice transcripts into structured Obsidian `Meetings/` notes with summaries and Action Items. |
+| `doc_extract_structured` | Extracts headings, tables, dates, amounts, and validated key-value JSON from local documents (`.md`, `.txt`, `.json`, `.csv`, `.tsv`, `.pdf`). |
 
-### Offload & Codex (6)
+### Offload, Checkpoints & Codex (7)
 
 | Tool | What it does |
 | --- | --- |
@@ -74,6 +76,7 @@ flowchart TD
 | `review_git_diff` | Reviews the current diff by severity. |
 | `codex_exec` | Runs a bounded Codex task and reports usage. |
 | `pack_task` | Builds a short task prompt from local context. |
+| `workflow_checkpoint` | Saves, loads, lists, or deletes durable multi-agent checkpoints (`state/checkpoints/`) to resume long tasks cleanly. |
 
 ### Production Logs & Issues (4)
 
@@ -88,15 +91,24 @@ flowchart TD
 
 | Tool | What it does |
 | --- | --- |
-| `ops_diagnose` | Summarizes `ops.jsonl`, errors, and p95 latency. |
-| `harness_budget` | Checks always-on instruction size and context cost. |
+| `ops_diagnose` | Summarizes `ops.jsonl`, errors, p95 latency, `>80%` provider budget alerts, and estimated tokens saved. |
+| `harness_budget` | Checks always-on instruction size, context cost, and `>80%` utilization alerts. |
 
-### Security & Compliance (2)
+### Security & Compliance (3)
 
 | Tool | What it does |
 | --- | --- |
+| `guardrail_check` | Detects prompt injections, redacts PII (CPF, email, phone, card) and secrets, scores risk (`0–1`), applies `allow`/`review`/`block` policy, and logs to `guardrail_audit.jsonl`. |
 | `iso27001_verify` | Checks a repository or diff against stack-agnostic ISO 27001 Annex A controls. Findings are guidance, not certification. |
 | `host_security_check` | Runs read-only local Blue Team checks for host and network signals. |
+
+### Notion Study Planner (3)
+
+| Tool | What it does |
+| --- | --- |
+| `study_edital_plan` | Splits compound syllabus subtopics into atomic items, diffs old vs. new exam syllabi (`Mantido`, `Novo`, `Removido`), and creates/syncs the exam hub under Notion `Concursos > <Exam>`. |
+| `study_log_session` | Logs study hours, questions, and mock exams; triggers adaptive spaced repetition (`D+1`/`D+2`) with an explicit reason on errors and syncs Notion databases. |
+| `study_daily_brief` | Generates today's and tomorrow's review queue, weak-spot radar, and smoothly reschedules missed days without piling up. |
 
 For a security review, call `iso27001_verify(repo_path="/path/to/repo", scope="diff")` to check changed files, or use `scope="repo"` for the whole repository. Call `host_security_check()` to inspect local firewall status, listening ports, network neighbors, DNS, Wi-Fi security, sessions, and recent authentication failures.
 
@@ -271,7 +283,7 @@ Use `--repo` more than once for a task that spans repositories. `--spec` writes 
 4. Make the change and run the checks that fit it.
 5. Review the diff, inspect `ops_diagnose` if a tool failed, and save a useful lesson.
 
-The project reports **87 passing tests** for v0.3.1. Run checks only when they fit your change.
+The project reports **121 passing tests** for v0.3.2. Run checks only when they fit your change.
 
 ## Archify diagrams
 

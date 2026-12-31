@@ -54,13 +54,13 @@
       "id": "guardrails",
       "type": "security",
       "label": "Privacy & Guardrails",
-      "sublabel": "DLP · ISO 27001 · host_sec",
+      "sublabel": "DLP · guardrail · ISO 27001 · host_sec",
       "pos": [
         445,
         40
       ],
       "size": [
-        180,
+        195,
         56
       ]
     },
@@ -68,13 +68,13 @@
       "id": "mcp",
       "type": "backend",
       "label": "kratos-mcp",
-      "sublabel": "28 Tools · 4 Resources · 6 Prompts",
+      "sublabel": "35 Tools · 4 Resources · 6 Prompts",
       "pos": [
         445,
         195
       ],
       "size": [
-        180,
+        195,
         60
       ],
       "tag": "stdio"
@@ -82,42 +82,42 @@
     {
       "id": "telemetry",
       "type": "database",
-      "label": "Observability & Budget",
-      "sublabel": "ops.jsonl · p95 · Codex",
+      "label": "Observability & State",
+      "sublabel": "ops · >80% alerts · checkpoints · distill",
       "pos": [
         445,
         360
       ],
       "size": [
-        180,
+        195,
         56
       ]
     },
     {
       "id": "code_tools",
       "type": "backend",
-      "label": "Code, PageRank & Graph",
-      "sublabel": "repo_map · BM25 · slice",
+      "label": "Code, Docs & Graph",
+      "sublabel": "repo_map · BM25/RRF · doc_extract",
       "pos": [
         710,
         60
       ],
       "size": [
-        175,
+        185,
         56
       ]
     },
     {
       "id": "obsidian",
       "type": "database",
-      "label": "Obsidian Graph",
-      "sublabel": "MOCs · ideas · colors · fix",
+      "label": "Obsidian & Meetings",
+      "sublabel": "inc. graph · ideas · meetings",
       "pos": [
         710,
         170
       ],
       "size": [
-        175,
+        185,
         54
       ]
     },
@@ -152,14 +152,14 @@
     {
       "id": "prod_tools",
       "type": "cloud",
-      "label": "Prod & Issue Tools",
-      "sublabel": "audit · railway logs · issue",
+      "label": "Prod, Issues & Notion",
+      "sublabel": "audit · railway · issue · study",
       "pos": [
         1195,
         170
       ],
       "size": [
-        175,
+        185,
         56
       ]
     },
@@ -319,30 +319,30 @@
   "cards": [
     {
       "dot": "emerald",
-      "title": "Code, Graph & Ideas",
+      "title": "Code, Docs, Meetings & Study",
       "items": [
-        "PageRank repo_map, BM25 code_search ranking, and progressive code_read_slice",
-        "obsidian_capture_idea, MOCs, graph colors, and broken-link repair",
-        "kratos-pack: validated --spec and assemble_sectioned_prompt budget"
+        "PageRank repo_map, BM25+RRF search with metadata filters, and doc_extract_structured",
+        "Incremental obsidian_reindex_graph, obsidian_capture_idea, and meeting_capture",
+        "Notion Study Engine: study_edital_plan, study_log_session, and study_daily_brief"
       ]
     },
     {
       "dot": "cyan",
-      "title": "Offload & Production",
+      "title": "Offload, Checkpoints & Prod",
       "items": [
-        "verification_loop, review_git_diff, and codex_exec",
+        "verification_loop, review_git_diff, codex_exec, and durable workflow_checkpoint",
         "QuotaGovernor.mark_degraded cools down failing providers",
-        "audit_logs / audit_dates and read-only railway_prod_logs; kratos_issue drafts or publishes"
+        "audit_logs / audit_dates, read-only railway_prod_logs, and kratos_issue"
       ]
     },
     {
       "dot": "rose",
       "title": "Guardrails & Observability",
       "items": [
-        "DLP, command and path checks, and prompt-injection filtering",
-        "iso27001_verify: stack-agnostic Annex A checks; host_security_check: read-only local Blue Team host/network checks",
-        "ops_diagnose reports p95 latency from ops.jsonl and Codex usage",
-        "87 passing tests in v0.3.1"
+        "guardrail_check: prompt-injection, PII/secret redaction, risk score & audit log",
+        "iso27001_verify (Annex A) and host_security_check (read-only Blue Team)",
+        "ops_diagnose & harness_budget: p95 latency, >80% budget alerts & distill_buffer",
+        "121 passing tests in v0.3.2"
       ]
     }
   ]
