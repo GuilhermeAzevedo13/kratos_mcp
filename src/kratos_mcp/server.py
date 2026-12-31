@@ -37,6 +37,7 @@ from kratos_mcp.tools.obsidian import (
 from kratos_mcp.tools.offload import codex_exec, llm_summarize, review_git_diff, run_check, verification_loop
 from kratos_mcp.tools.ops import harness_budget, ops_diagnose
 from kratos_mcp.tools.railway import railway_prod_logs
+from kratos_mcp.tools.study import study_daily_brief, study_edital_plan, study_log_session
 from kratos_mcp.tools.workflow import workflow_checkpoint
 
 mcp = MCPServer(
@@ -109,6 +110,9 @@ for _tool_fn in (
     meeting_capture,
     workflow_checkpoint,
     doc_extract_structured,
+    study_edital_plan,
+    study_log_session,
+    study_daily_brief,
 ):
     _register_tool(_tool_fn)
 
